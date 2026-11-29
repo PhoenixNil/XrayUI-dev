@@ -37,5 +37,11 @@ namespace XrayUI.Helpers
         /// killed mid-run leaves it behind.</summary>
         public static string XraySpeedtestConfigPath { get; } =
             Path.Combine(LocalAppDataDir, "xray_speedtest.json");
+
+        /// <summary>Process lifecycle log written by <see cref="CrashLog"/>.</summary>
+        public static string LifecycleLogPath { get; } = Path.Combine(LocalAppDataDir, "lifecycle.log");
+
+        /// <summary>The previous lifecycle.log, kept once when the live file reaches its size cap.</summary>
+        public static string LifecycleLogOldPath { get; } = Path.Combine(LocalAppDataDir, "lifecycle.old.log");
     }
 }

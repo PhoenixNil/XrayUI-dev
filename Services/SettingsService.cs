@@ -64,7 +64,8 @@ namespace XrayUI.Services
 
         /// <summary>
         /// Resets all application settings and server entries to defaults on disk,
-        /// and deletes user-authored config profiles and generated xray configs.
+        /// and deletes user-authored config profiles, generated xray configs, the recent
+        /// connections list and the lifecycle log.
         /// On success every later save is refused for the life of the process, so the
         /// caller must restart straight afterwards.
         /// </summary>
@@ -87,6 +88,11 @@ namespace XrayUI.Services
                 // The taskbar's recent list itself is emptied by the startup refresh after the
                 // restart, which prunes every ID the (now empty) server list no longer has.
                 File.Delete(AppPaths.RecentConnectionsPath);
+                // Jump-list launches put the node ID in the lifecycle log's START lines, i.e. the
+                // same timestamped history as the recent list. The restart that follows writes
+                // this process's EXIT into a fresh file.
+                File.Delete(AppPaths.LifecycleLogPath);
+                File.Delete(AppPaths.LifecycleLogOldPath);
 
                 var defaultSettings = new AppSettings
                 {
