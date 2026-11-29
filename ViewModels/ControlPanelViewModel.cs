@@ -826,7 +826,7 @@ namespace XrayUI.ViewModels
 
                 if (Application.Current is App app)
                 {
-                    app.RequestShutdown();
+                    app.RequestShutdown("Restart as administrator");
                 }
                 else
                 {
@@ -1120,7 +1120,7 @@ namespace XrayUI.ViewModels
             }
 
             if (Application.Current is App app)
-                app.RequestShutdown(fastShutdown: true);
+                app.RequestShutdown("Updater handoff", fastShutdown: true);
             else
             {
                 SystemProxyService.ClearProxy();

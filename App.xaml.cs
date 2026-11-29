@@ -38,8 +38,16 @@ namespace XrayUI
 
             this.InitializeComponent();
 			ConfigureProcessShutdownBehavior();
-            this.UnhandledException += (_, _) => CleanupOnExit();
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupOnExit();
+            this.UnhandledException += (_, e) =>
+            {
+                CrashLog.Crash("XAML UnhandledException", e.Exception, e.Message);
+                CleanupOnExit(reason: null);
+            };
+            // Background-thread exceptions never reach the XAML event above.
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                CrashLog.Crash("AppDomain.UnhandledException", e.ExceptionObject as Exception,
+                    e.ExceptionObject is Exception ? null : e.ExceptionObject?.ToString(), e.IsTerminating);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupOnExit("ProcessExit");
         }
 
         private static void ApplyPersistedLanguageOverride()
@@ -83,8 +91,9 @@ namespace XrayUI
                 return;
             }
 
+            CrashLog.Start();
             _window = new MainWindow(launchKind);
-            _window.Closed += (_, _) => CleanupOnExit();
+            _window.Closed += (_, _) => CleanupOnExit("Window closed");
             if (jumpRequest is not null)
                 _pendingConnections.Enqueue((jumpRequest, !isTunLaunch));
 
@@ -126,9 +135,10 @@ namespace XrayUI
             _ = ProcessPendingConnectionsAsync();
         }
 
-        public void RequestShutdown(bool fastShutdown = false)
+        /// <param name="reason">Recorded in lifecycle.log; diagnostic English, not localized.</param>
+        public void RequestShutdown(string reason, bool fastShutdown = false)
         {
-            CleanupOnExit(fastShutdown);
+            CleanupOnExit(reason, fastShutdown);
             Environment.Exit(0);
         }
 
@@ -139,7 +149,7 @@ namespace XrayUI
         /// </summary>
         public static void Restart()
         {
-            (Application.Current as App)?.CleanupOnExit(fastShutdown: true);
+            (Application.Current as App)?.CleanupOnExit("App.Restart (relaunch)", fastShutdown: true);
 
             // Restart terminates the process on success; any synchronous return (or
             // exception) means the platform refused — fall through to a manual relaunch.
@@ -171,12 +181,14 @@ namespace XrayUI
             Environment.Exit(0);
         }
 
-        public void HandleSessionEnding()
+        public void HandleSessionEnding(string reason)
         {
-            CleanupOnExit(fastShutdown: true);
+            CleanupOnExit(reason, fastShutdown: true);
         }
 
-        private void CleanupOnExit(bool fastShutdown = false)
+        /// <param name="reason">Logged as this process's EXIT line; null when the caller has
+        /// already written a CRASH entry.</param>
+        private void CleanupOnExit(string? reason, bool fastShutdown = false)
         {
             if (_cleanupStarted)
             {
@@ -187,6 +199,15 @@ namespace XrayUI
 
             DeleteConfigPreview();
             SystemProxyService.ClearProxy();
+
+            // After the proxy, which has no other safety net (ownership lives in memory and the
+            // registry value survives a reboot), and before the core/TUN stop, which can wait up
+            // to 500 ms and would push the line past the 600 ms session-end cutoff. If that stop
+            // never finishes, KillOnParentExit still takes xray.exe down with this process.
+            if (reason is not null)
+            {
+                CrashLog.Exit(reason);
+            }
 
             if (_window is MainWindow mainWindow)
             {
