@@ -130,7 +130,7 @@
                           IsChecked="{x:Bind ViewModel.IsFilterPanelOpen, Mode=TwoWay}"
                           Visibility="{x:Bind ViewModel.IsChipBarVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                           VerticalAlignment="Center">
-                <FontIcon Glyph="&#xE8A9;"
+                <FontIcon Glyph="&#xE9E9;"
                           FontSize="16" />
             </ToggleButton>
 

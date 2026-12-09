@@ -643,7 +643,7 @@
                             </Grid.ColumnDefinitions>
 
                             <FontIcon Grid.Column="0"
-                                      Glyph="&#xE8A9;"
+                                      Glyph="&#xE9E9;"
                                       FontSize="16"
                                       VerticalAlignment="Center"
                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
