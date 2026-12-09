@@ -527,7 +527,7 @@ namespace XrayUI
                 {
                     if (Application.Current is App app)
                     {
-                        app.RequestShutdown();
+                        app.RequestShutdown("User exit (tray menu / mini window)");
                         return;
                     }
 
@@ -742,6 +742,7 @@ namespace XrayUI
 
             Debug.WriteLine("[Shutdown] WM_ENDSESSION received");
             PrepareForSessionEnding();
+            var endSessionReason = DescribeEndSession(e.Message.LParam);
 
             var cleanupTask = Task.Run(() =>
             {
@@ -749,7 +750,7 @@ namespace XrayUI
                 {
                     if (Application.Current is App app)
                     {
-                        app.HandleSessionEnding();
+                        app.HandleSessionEnding(endSessionReason);
                     }
                     else
                     {
@@ -764,6 +765,23 @@ namespace XrayUI
             });
             cleanupTask.Wait(TimeSpan.FromMilliseconds(600));
             Environment.Exit(0);
+        }
+
+        /// <summary>WM_ENDSESSION's lParam says who ended the session. CLOSEAPP is Restart
+        /// Manager closing us for an installer or servicing, not the user logging off.</summary>
+        private static string DescribeEndSession(nint lParam)
+        {
+            const long EndSessionCloseApp = 0x00000001;
+            const long EndSessionCritical = 0x40000000;
+            const long EndSessionLogoff = 0x80000000;
+
+            var flags = (long)(nuint)lParam;
+            var names = new System.Collections.Generic.List<string>(3);
+            if ((flags & EndSessionCloseApp) != 0) names.Add("CLOSEAPP (Restart Manager)");
+            if ((flags & EndSessionCritical) != 0) names.Add("CRITICAL");
+            if ((flags & EndSessionLogoff) != 0) names.Add("LOGOFF");
+            if (names.Count == 0) names.Add("shutdown/restart");
+            return $"WM_ENDSESSION lParam=0x{flags:X8} {string.Join(" | ", names)}";
         }
 
         private void PrepareForSessionEnding()
