@@ -25,17 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify changelog.json lists this version first
+      - name: Verify changelog.json lists this version
+        if: github.event_name == 'push'
         shell: bash
         run: |
-          # workflow_dispatch runs carry a branch ref, not a version — nothing to check.
-          # This is a step-level early exit rather than a job-level `if:` on purpose:
-          # a skipped job would take the `publish` jobs that need it down with it.
-          case "$GITHUB_REF" in
-            refs/tags/*) ;;
-            *) echo "Not a tag ref ($GITHUB_REF) — skipping changelog check."; exit 0 ;;
-          esac
-
           tag="${GITHUB_REF_NAME#v}"
 
           # Cache-buster + no-cache: an edge node still holding the previous file would
@@ -111,11 +104,10 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          $tag = '${{ github.ref_name }}'
-          $ver = $tag -replace '^v',''
+          $ver = $env:GITHUB_REF_NAME -replace '^v',''
           if ($ver -notmatch '^\d+(\.\d+){0,3}$') { $ver = '0.0.0' }
           "version=$ver" | Out-File $env:GITHUB_OUTPUT -Append
-          Write-Host "Resolved version: $ver (from tag $tag)"
+          Write-Host "Resolved version: $ver (from ref $env:GITHUB_REF_NAME)"
 
       # No separate `dotnet restore` step: PublishAot must be set at restore time
       # for ILCompiler to be pulled in. See build.yml for details.
@@ -191,11 +183,17 @@ jobs:
           if-no-files-found: error
 
   sign-and-release:
-    name: sign executables & create release
+    name: package release bundles
     needs: publish
     runs-on: windows-latest
     # Release signing waits for a manual approval in SignPath (up to 60 min below).
     timeout-minutes: 75
+    env:
+      # Set the Actions repository variable to true once production signing is approved.
+      SIGNING_POLICY: >-
+        ${{ github.event_name == 'workflow_dispatch' && 'test-signing'
+            || vars.RELEASE_SIGNING_ENABLED == 'true' && 'release-signing'
+            || '' }}
 
     steps:
       - name: Download staging bundles
@@ -205,6 +203,7 @@ jobs:
           path: bundles
 
       - name: Collect first-party executables for signing
+        if: env.SIGNING_POLICY != ''
         shell: pwsh
         run: |
           # Only sign XrayUI's own binaries; third-party/upstream components
@@ -221,6 +220,7 @@ jobs:
           }
 
       - name: Upload unsigned executables for SignPath
+        if: env.SIGNING_POLICY != ''
         id: upload-unsigned
         uses: actions/upload-artifact@v4
         with:
@@ -230,12 +230,13 @@ jobs:
           if-no-files-found: error
 
       - name: Sign executables via SignPath
+        if: env.SIGNING_POLICY != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: 'dc6155bb-1582-498b-aa2d-f1ffa44f2aa2'
           project-slug: 'XrayUI-dev'
-          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/') && 'release-signing' || 'test-signing' }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
           github-artifact-id: '${{ steps.upload-unsigned.outputs.artifact-id }}'
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
@@ -246,9 +247,9 @@ jobs:
             version: "${{ needs.publish.outputs.version }}"
 
       - name: Verify signatures and stage signed binaries
+        if: env.SIGNING_POLICY != ''
         shell: pwsh
         run: |
-          $isTag = '${{ github.ref }}'.StartsWith('refs/tags/')
           foreach ($bundle in Get-ChildItem bundles -Directory) {
             $v = $bundle.Name -replace '^bundle-', ''
             foreach ($exe in 'XrayUI-dev.exe', 'XrayUI.Updater.exe') {
@@ -261,7 +262,7 @@ jobs:
               # The test certificate is self-signed, so it never reports Valid on
               # the runner; there the check is only that a signature is present.
               $sig = Get-AuthenticodeSignature -FilePath $signedExe
-              if ($null -eq $sig.SignerCertificate -or ($isTag -and $sig.Status -ne 'Valid')) {
+              if ($null -eq $sig.SignerCertificate -or ($env:SIGNING_POLICY -eq 'release-signing' -and $sig.Status -ne 'Valid')) {
                 Write-Host "::error::Bad signature on $v/${exe}: $($sig.Status) ($($sig.StatusMessage))"
                 exit 1
               }
@@ -271,10 +272,10 @@ jobs:
             }
           }
 
-      - name: Pack signed release zips and generate SHA256
+      - name: Pack release zips and generate SHA256
         shell: pwsh
         run: |
-          # SHA256 must be computed AFTER signing and repacking so UpdateService.cs matches the final zip.
+          # Hash the final zip that UpdateService.cs downloads.
           New-Item -ItemType Directory -Path 'release-files' -Force | Out-Null
           foreach ($bundle in Get-ChildItem bundles -Directory) {
             # bundle-win-x64-wasdk -> XrayUI-win-x64-wasdk.zip (UpdateService.cs contract).
@@ -288,7 +289,7 @@ jobs:
           }
 
       - name: Upload signed test zips (workflow_dispatch)
-        if: "!startsWith(github.ref, 'refs/tags/')"
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: signed-release-files
@@ -297,12 +298,17 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         env:
           # Direct-download base for this tag's assets; asset names below are the
           # UpdateService.cs contract (XrayUI-{rid}[-wasdk].zip) — do not rename.
           DL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+          SIGNED_NOTICE: |
+
+            ## Code signing policy
+
+            Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [code signing policy](${{ github.server_url }}/${{ github.repository }}#code-signing-policy).
         with:
           body: |
             ## Which one should I download
@@ -312,10 +318,7 @@ jobs:
 
             #### Self-contained WinAppSDK version (larger; use only when the normal version fails to start)
             - [x64](${{ env.DL }}/XrayUI-win-x64-wasdk.zip) | [ARM64](${{ env.DL }}/XrayUI-win-arm64-wasdk.zip)
-
-            ## Code signing policy
-
-            Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [code signing policy](${{ github.server_url }}/${{ github.repository }}#code-signing-policy).
+            ${{ env.SIGNING_POLICY == 'release-signing' && env.SIGNED_NOTICE || '' }}
           files: |
             release-files/*.zip
             release-files/*.sha256
