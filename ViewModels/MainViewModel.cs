@@ -104,6 +104,7 @@ namespace XrayUI.ViewModels
             ControlPanel.CanStartSelectedServer = () => ServerList.CanRunSelectedServer;
             ServerList.ServersChanged += (_, _) => _ = _jumpList.RefreshAsync(ServerList.Servers);
             ServerDetail.GetAllServers = () => ServerList.Servers;
+            ServerList.ServersChanged += (_, _) => ServerDetail.RefreshChainHops();
             ServerDetail.GetActiveLocalProxyPort = () => ControlPanel.ActiveLocalProxyPort;
             ServerDetail.ResolveGroupName = ServerList.GetGroupDisplayName;
             ServerDetail.OpenSubscriptions = ServerList.OpenSubscriptionsOnManagePageAsync;

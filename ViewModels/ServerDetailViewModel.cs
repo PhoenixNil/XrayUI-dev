@@ -55,6 +55,39 @@ namespace XrayUI.ViewModels
         private ServerEntry? ResolveChainServer(string id)
             => string.IsNullOrEmpty(id) ? null : GetAllServers().FirstOrDefault(s => s.Id == id);
 
+        private (string Host, int Port, string Protocol)? _chainProbeTarget;
+
+        private (string Host, int Port, string Protocol)? GetChainProbeTarget()
+        {
+            if (SelectedServer is not { IsChain: true } chain ||
+                !XrayConfigBuilder.TryResolveHops(chain, GetAllServers(), out _, out var entry) ||
+                entry is null)
+                return null;
+
+            return (entry.Host, entry.Port, entry.Protocol);
+        }
+
+        // A subscription can replace a hop while the selected chain itself survives.
+        // Refresh its labels, but only restart the probe when its target changes.
+        internal void RefreshChainHops()
+        {
+            if (SelectedServer?.IsChain != true) return;
+
+            OnPropertyChanged(nameof(SelectedHost));
+            OnPropertyChanged(nameof(SelectedPort));
+            OnPropertyChanged(nameof(SelectedEncryption));
+
+            var target = GetChainProbeTarget();
+            if (target == _chainProbeTarget) return;
+
+            _chainProbeTarget = target;
+            CancelPendingLatencyTest();
+            if (target.HasValue)
+                _ = TestLatency();
+            else
+                ResetLatencyDisplay();
+        }
+
         [ObservableProperty]
         public partial ServerEntry? SelectedServer { get; set; }
 
@@ -254,6 +287,7 @@ namespace XrayUI.ViewModels
             }
 
             CancelPendingLatencyTest();
+            _chainProbeTarget = GetChainProbeTarget();
             NotifySelectedServerFieldsChanged();
             UpdateAiUnlockDisplay();
 
@@ -550,7 +584,7 @@ namespace XrayUI.ViewModels
                 var token = cts.Token;
                 // Snapshot on the UI thread: the probe reads it off-thread to resolve a chain's
                 // current entry hop, and the live collection is only safe to read here.
-                var allServers = GetAllServers().ToArray();
+                var allServers = server.IsChain ? GetAllServers().ToArray() : Array.Empty<ServerEntry>();
                 var result = await Task.Run(
                     () => _latencyProbe.ProbeAsync(server, allServers, TimeSpan.FromSeconds(3), token),
                     token);

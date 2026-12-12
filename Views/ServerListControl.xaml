@@ -248,7 +248,7 @@
                   x:Name="ServersListView"
                   Margin="0,8,0,0"
                   ItemsSource="{x:Bind ViewModel.VisibleServers, Mode=OneWay}"
-                  SelectedItem="{x:Bind ViewModel.SelectedServer, Mode=TwoWay}"
+                  SelectedItem="{x:Bind ViewModel.ListSelection, Mode=TwoWay}"
                   CanDragItems="{x:Bind ViewModel.CanReorderInCurrentChip, Mode=OneWay}"
                   CanReorderItems="{x:Bind ViewModel.CanReorderInCurrentChip, Mode=OneWay}"
                   AllowDrop="{x:Bind ViewModel.CanReorderInCurrentChip, Mode=OneWay}"
@@ -257,100 +257,93 @@
                   SelectionChanged="ServersListView_SelectionChanged"
                   SelectionMode="Extended"
                   ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <ListView.ItemsPanel>
+                <!-- Limit off-screen layout work to one additional viewport of rows. -->
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel CacheLength="1" />
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
 
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="models:ServerEntry">
-                    <Grid Background="Transparent"
-                          ContextRequested="ServerItem_ContextRequested"
-                          DoubleTapped="ServerItem_DoubleTapped">
-                        <StackPanel Orientation="Vertical"
-                                    Spacing="6"
-                                    Margin="0,12,0,12">
-                            <Grid VerticalAlignment="Center">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                    <StackPanel Background="Transparent"
+                                Padding="0,12"
+                                Spacing="6"
+                                ContextRequested="ServerItem_ContextRequested"
+                                DoubleTapped="ServerItem_DoubleTapped">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{x:Bind Name, Mode=OneWay}"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" />
 
-                                <TextBlock Text="{x:Bind Name, Mode=OneWay}"
-                                           FontSize="16"
+                            <Border x:Name="ActiveBadge"
+                                    x:Load="{x:Bind IsActive, Mode=OneWay}"
+                                    Grid.Column="1"
+                                    Margin="8,0,0,0"
+                                    Background="{ThemeResource SystemFillColorSuccessBrush}"
+                                    CornerRadius="3"
+                                    Padding="6,2"
+                                    Opacity="0"
+                                    Scale="0.92,0.92,1"
+                                    Loaded="ActiveBadge_Loaded"
+                                    SizeChanged="ActiveBadge_SizeChanged">
+                                <Border.OpacityTransition>
+                                    <ScalarTransition Duration="0:0:0.18" />
+                                </Border.OpacityTransition>
+                                <Border.ScaleTransition>
+                                    <Vector3Transition Duration="0:0:0.18" />
+                                </Border.ScaleTransition>
+                                <TextBlock x:Uid="ServerList_ActivatedBadge"
+                                           Text="● Activated"
+                                           FontSize="12"
                                            FontWeight="SemiBold"
-                                           Grid.Column="0"
-                                           TextTrimming="CharacterEllipsis" />
+                                           Foreground="White" />
+                            </Border>
+                        </Grid>
 
-                                <Border Background="{ThemeResource SystemFillColorSuccessBrush}"
-                                        CornerRadius="3"
-                                        Padding="6,2"
-                                        Visibility="{x:Bind IsActive, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                        Opacity="{x:Bind views:ServerListControl.ActiveBadgeOpacity(IsActive), Mode=OneWay}"
-                                        Scale="{x:Bind views:ServerListControl.ActiveBadgeScale(IsActive), Mode=OneWay}"
-                                        Grid.Column="1"
-                                        Margin="8,0,0,0"
-                                        SizeChanged="ActiveBadge_SizeChanged">
-                                    <Border.OpacityTransition>
-                                        <ScalarTransition Duration="0:0:0.18" />
-                                    </Border.OpacityTransition>
-                                    <Border.ScaleTransition>
-                                        <Vector3Transition Duration="0:0:0.18" />
-                                    </Border.ScaleTransition>
-                                    <TextBlock x:Uid="ServerList_ActivatedBadge"
-                                               Text="● Activated"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="White" />
-                                </Border>
-                            </Grid>
-
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0"
-                                            Orientation="Horizontal"
-                                            Spacing="8"
-                                            Visibility="{x:Bind IsChain, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
-                                    <TextBlock Text="{x:Bind Host, Mode=OneWay}"
-                                               MaxWidth="180"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="NoWrap"
-                                               MaxLines="1"
-                                               FontSize="13"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Text="{x:Bind Port, Mode=OneWay}"
-                                               FontSize="13"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Text="{x:Bind DisplayProtocol, Mode=OneWay}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="{x:Bind Protocol, Mode=OneWay, Converter={StaticResource ProtocolToBrushConverter}}" />
-                                </StackPanel>
-                                <TextBlock x:Uid="ServerList_ChainBadgeText"
-                                           Text="ProxyChain"
-                                           Visibility="{x:Bind IsChain, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinHeight="16">
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="8"
+                                        Visibility="{x:Bind IsChain, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                <TextBlock Text="{x:Bind Host, Mode=OneWay}"
+                                           MaxWidth="180"
+                                           TextTrimming="CharacterEllipsis"
+                                           FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind Port, Mode=OneWay}"
+                                           FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind DisplayProtocol, Mode=OneWay}"
                                            FontSize="13"
                                            FontWeight="SemiBold"
                                            Foreground="{x:Bind Protocol, Mode=OneWay, Converter={StaticResource ProtocolToBrushConverter}}" />
+                            </StackPanel>
+                            <TextBlock x:Name="ChainLabel"
+                                       x:Load="{x:Bind IsChain, Mode=OneWay}"
+                                       x:Uid="ServerList_ChainBadgeText"
+                                       Text="ProxyChain"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{x:Bind Protocol, Mode=OneWay, Converter={StaticResource ProtocolToBrushConverter}}" />
 
-                                <TextBlock Grid.Column="1"
-                                           Text="{x:Bind LatencyText, Mode=OneWay}"
-                                           Visibility="{x:Bind views:ServerListControl.LatencyTextVisibility(HasLatency, IsTestingLatency), Mode=OneWay}"
-                                           FontSize="13.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="{x:Bind views:ServerListControl.LatencyForeground(LatencyMs), Mode=OneWay}" />
-                                <!-- Takes the latency text's place while a row-menu test runs.
-                                     16px, the ring's minimum size, fits inside the text line,
-                                     so the row height doesn't change. -->
-                                <ProgressRing Grid.Column="1"
-                                              Width="16"
-                                              Height="16"
-                                              IsActive="{x:Bind IsTestingLatency, Mode=OneWay}"
-                                              Visibility="{x:Bind IsTestingLatency, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                              AutomationProperties.Name="{x:Bind views:ServerListControl.TestingLatencyName, Mode=OneTime}" />
-                            </Grid>
-                        </StackPanel>
-                    </Grid>
+                            <TextBlock x:Name="LatencyLabel"
+                                       x:Load="{x:Bind views:ServerListControl.ShowLatencyText(HasLatency, IsTestingLatency), Mode=OneWay}"
+                                       Grid.Column="1"
+                                       Text="{x:Bind LatencyText, Mode=OneWay}"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{x:Bind views:ServerListControl.LatencyForeground(LatencyMs), Mode=OneWay}" />
+                            <!-- The spinner fits inside the text line so the row height stays fixed. -->
+                            <ProgressRing x:Name="LatencySpinner"
+                                          x:Load="{x:Bind IsTestingLatency, Mode=OneWay}"
+                                          Grid.Column="1"
+                                          Width="16"
+                                          Height="16"
+                                          IsActive="True"
+                                          AutomationProperties.Name="{x:Bind views:ServerListControl.TestingLatencyName, Mode=OneTime}" />
+                        </Grid>
+                    </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

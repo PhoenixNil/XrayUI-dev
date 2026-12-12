@@ -112,14 +112,12 @@ namespace XrayUI.ViewModels
         // True while RebuildAll is mid-flight. RebuildGroupChips recreates every chip
         // object, so re-asserting SelectedChip (and the latency-sort fallback) would
         // otherwise fire RebuildGroupedView again right before RebuildAll's own final
-        // call — rebuilding the visible list twice per change, and each extra Clear()
-        // bounces SelectedServer, which cancels/restarts the detail pane's latency probe.
+        // call, rebuilding the visible list twice per change.
         private bool _rebuildAllInProgress;
         private List<SubscriptionEntry> _knownSubscriptions = new();
         private bool _scheduledRefreshRunning;
 
         public ObservableCollection<ServerGroupChip> GroupChips { get; } = new();
-        public ObservableCollection<ServerEntry>     VisibleServers { get; } = new();
 
         public ServerListViewModel(IDialogService dialogs, SettingsService settings, LatencyProbeService latencyProbe, RealLatencyProbeService realLatencyProbe)
         {
@@ -276,9 +274,6 @@ namespace XrayUI.ViewModels
         [NotifyPropertyChangedFor(nameof(IsFilterBarVisible))]
         public partial bool IsFilterPanelOpen { get; set; }
 
-        [ObservableProperty]
-        public partial ServerEntry? SelectedServer { get; set; }
-
         partial void OnSelectedServerChanged(ServerEntry? value)
         {
             SetSelectedServers(value is null
@@ -291,16 +286,13 @@ namespace XrayUI.ViewModels
 
         /// <summary>Persists the selection Id for the next launch. Writes are chained on
         /// <see cref="_persistSelectionChain"/> so concurrent saves can never land out of
-        /// order, and a queued value is dropped once the selection has moved past it —
-        /// e.g. the transient null every RebuildGroupedView produces through the ListView's
-        /// TwoWay binding, or all but the last entry of a rapid selection burst.</summary>
+        /// order. Drop superseded values during a rapid selection burst.</summary>
         private async Task PersistSelectedServerIdAsync(Task previous, string? id)
         {
             try { await previous; } catch { }
             try
             {
-                // Rebuilds clear and re-select synchronously on this same callstack; yield
-                // so the supersede check below sees the settled selection, not the transient.
+                // Let synchronous changes (such as replacing a subscription) settle first.
                 await Task.Yield();
                 if (!string.Equals(id, SelectedServer?.Id, StringComparison.Ordinal)) return;
 
@@ -671,15 +663,7 @@ namespace XrayUI.ViewModels
 
         private void RebuildGroupedView()
         {
-            var previousSelection = SelectedServer;
-            VisibleServers.Clear();
-
             var query = (SearchQuery ?? string.Empty).Trim();
-            bool MatchesSearch(ServerEntry s) =>
-                string.IsNullOrEmpty(query) ||
-                (!string.IsNullOrEmpty(s.Name) &&
-                 s.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
-
             IEnumerable<ServerEntry> candidates = SelectedChip?.Kind switch
             {
                 ServerGroupChip.ChipKind.Subscription =>
@@ -691,7 +675,8 @@ namespace XrayUI.ViewModels
                 _ => Servers,
             };
 
-            var filtered = candidates.Where(MatchesSearch);
+            var filtered = query.Length == 0 ? candidates : candidates.Where(s =>
+                !string.IsNullOrEmpty(s.Name) && s.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
             IEnumerable<ServerEntry> ordered = SortMode switch
             {
                 ServerSortMode.Active =>
@@ -707,19 +692,7 @@ namespace XrayUI.ViewModels
                 _ => filtered,
             };
 
-            foreach (var server in ordered)
-                VisibleServers.Add(server);
-
-            // Clearing VisibleServers nulls SelectedServer through the ListView's TwoWay
-            // selection binding; put it back whenever the entry is still visible so no
-            // rebuild (search, chip switch, subscription edit/refresh) silently drops
-            // the selection.
-            if (previousSelection != null && SelectedServer == null &&
-                VisibleServers.Contains(previousSelection))
-            {
-                SelectedServer = previousSelection;
-            }
-
+            ReplaceVisibleServers(ordered);
             OnPropertyChanged(nameof(CanReorderInCurrentChip));
         }
 
@@ -1410,8 +1383,7 @@ namespace XrayUI.ViewModels
 
                 if (wasSelectedId != null)
                 {
-                    // The rebuild clears the ListView selection; put it back on the surviving
-                    // node, or move it to the first fresh node when it was replaced.
+                    // A refreshed node can keep its ID but have a new instance.
                     SelectedServer = Servers.FirstOrDefault(s => s.Id == wasSelectedId)
                                      ?? newEntries.FirstOrDefault()
                                      ?? Servers.FirstOrDefault();

@@ -108,8 +108,14 @@ namespace XrayUI.Views
 
         private void ServersListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (ViewModel.IsUpdatingVisibleServers) return;
+
             QueueInitialScroll();
-            ViewModel.SetSelectedServers(ServersListView.SelectedItems.OfType<ServerEntry>().ToArray());
+            // The primary selection binding already handles single selections. Track the
+            // rest here, including a transition from multiple items back to one.
+            var selectedItems = ServersListView.SelectedItems;
+            if (ViewModel.HasMultipleSelectedServers || selectedItems.Count > 1)
+                ViewModel.SetSelectedServers(selectedItems.OfType<ServerEntry>().ToArray());
         }
 
         private void QueueInitialScroll()
@@ -139,6 +145,13 @@ namespace XrayUI.Views
                         ScrollIntoViewAlignment.Leading);
                     _initialScrollDone = true;
                 });
+        }
+
+        private void ActiveBadge_Loaded(object sender, RoutedEventArgs e)
+        {
+            var badge = (Border)sender;
+            badge.Opacity = 1;
+            badge.Scale = Vector3.One;
         }
 
         private void ActiveBadge_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -265,18 +278,11 @@ namespace XrayUI.Views
             => mode == "real" ? Visibility.Visible : Visibility.Collapsed;
 
         // The row's latency number gives way to its spinner while a single-node test runs.
-        public static Visibility LatencyTextVisibility(bool hasLatency, bool isTesting)
-            => hasLatency && !isTesting ? Visibility.Visible : Visibility.Collapsed;
+        public static bool ShowLatencyText(bool hasLatency, bool isTesting)
+            => hasLatency && !isTesting;
 
-        // Accessible name for the row spinner. Cached: the item template's x:Bind reads it on
-        // every row realization, Mode=OneTime or not.
+        // Accessible name for the row spinner.
         public static string TestingLatencyName { get; } = L.ServerList_TestingNodeLatency;
-
-        public static double ActiveBadgeOpacity(bool isActive)
-            => isActive ? 1.0 : 0.0;
-
-        public static Vector3 ActiveBadgeScale(bool isActive)
-            => isActive ? Vector3.One : new Vector3(0.92f, 0.92f, 1f);
 
         // Foreground for the per-row latency number, keyed off the measured value:
         // failed probe (negative, e.g. -1) → critical, ≥200 ms → caution, else success.

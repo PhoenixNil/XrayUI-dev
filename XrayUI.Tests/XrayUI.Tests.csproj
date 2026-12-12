@@ -30,6 +30,8 @@
          code. -->
     <Compile Include="..\Helpers\AppVersion.cs" Link="Prod\Helpers\AppVersion.cs" />
     <Compile Include="..\Models\ServerEntry.cs" Link="Prod\Models\ServerEntry.cs" />
+    <Compile Include="..\ViewModels\ServerListRows.cs" Link="Prod\ViewModels\ServerListRows.cs" />
+    <Compile Include="..\ViewModels\ServerListViewModel.Selection.cs" Link="Prod\ViewModels\ServerListViewModel.Selection.cs" />
     <Compile Include="..\Models\SubscriptionEntry.cs" Link="Prod\Models\SubscriptionEntry.cs" />
     <Compile Include="..\Models\SubscriptionPresetEntry.cs" Link="Prod\Models\SubscriptionPresetEntry.cs" />
     <Compile Include="..\Models\SubscriptionRefreshSchedule.cs" Link="Prod\Models\SubscriptionRefreshSchedule.cs" />
