@@ -24,18 +24,6 @@ namespace XrayUI.Services
         string Json, int? SystemProxyPort, RouteTestEndpoint? RouteTest, string DialedHost);
 
     /// <summary>
-    /// One node of a speed-test config (<see cref="XrayConfigBuilder.BuildSpeedtestConfig"/>).
-    /// </summary>
-    /// <param name="Server">The node being measured, the one its result is reported for.</param>
-    /// <param name="Port">The local socks port its probe enters through.</param>
-    /// <param name="Exit">The node whose outbound carries the probe: <paramref name="Server"/>
-    /// itself, or a chain's exit hop.</param>
-    /// <param name="ChainEntry">A chain's entry hop, which <paramref name="Exit"/> dials through;
-    /// null for a plain node. Both hops come from
-    /// <see cref="XrayConfigBuilder.TryResolveHops"/>.</param>
-    public readonly record struct SpeedtestNode(ServerEntry Server, int Port, ServerEntry Exit, ServerEntry? ChainEntry);
-
-    /// <summary>
     /// Builds an xray-core JSON configuration string for the given server and app settings.
     /// Uses JsonObject/JsonArray so Native AOT does not need reflection-based serialization.
     /// </summary>

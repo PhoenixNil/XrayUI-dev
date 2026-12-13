@@ -128,61 +128,73 @@ namespace XrayUI.Services
             if (servers.Count == 0)
                 return;
 
-            // Capture the caller's context (the UI thread) so results marshal back to it for safe
-            // binding updates, while the timing itself runs off-thread (ConfigureAwait(false)) —
-            // UI-thread scheduling delay must not inflate the measured RTT. A result reported
-            // while still on that thread (before the first real await) lands inline, so it falls
-            // inside the caller's batch instead of after a run that ended without yielding.
-            var ui = SynchronizationContext.Current;
-            void Report(ServerEntry s, int ms)
-            {
-                if (ui is null || SynchronizationContext.Current == ui)
-                    onResult(s, ms);
-                else
-                    ui.Post(_ => onResult(s, ms), null);
-            }
-
             if (!File.Exists(XrayService.ExePath))
             {
                 LastError = Loc.Format("Xray_ExeNotFound", XrayService.ExePath);
                 foreach (var s in servers)
-                    Report(s, -1);
+                    onResult(s, -1);
                 return;
             }
 
-            // 1. Resolve each node to the hops that carry it (a chain: exit through entry) and
-            // report the ones that cannot run: a chain whose hops do not resolve, or any hop
-            // PlaintextProxyRule says the core will refuse (dialerProxy does not exempt a chain's
-            // exit hop). Give each of the rest a free loopback port.
+            // Resolve against the live collection on the UI thread. Edits and subscription
+            // refreshes can mutate the same entries while the worker is building its config.
             var entries = new List<SpeedtestNode>(servers.Count);
             foreach (var s in servers)
             {
+                ct.ThrowIfCancellationRequested();
                 if (XrayConfigBuilder.TryResolveHops(s, availableServers, out var exit, out var chainEntry)
                     && !XrayConfigBuilder.IsRefusedAsPlaintext(exit)
                     && (chainEntry is null || !XrayConfigBuilder.IsRefusedAsPlaintext(chainEntry)))
-                    entries.Add(new SpeedtestNode(s, LoopbackPort.PickFree(), exit, chainEntry));
+                    entries.Add(SpeedtestNode.Capture(s, exit, chainEntry));
                 else
-                    Report(s, -1);
+                    onResult(s, -1);
             }
             if (entries.Count < servers.Count)
                 Debug.WriteLine($"[RealLatencyProbe] 跳过 {servers.Count - entries.Count} 个内核必拒的明文节点或链路不全的链式节点");
             if (entries.Count == 0)
                 return;
 
-            // 2. Bind the throwaway core to the physical egress while TUN owns the default
-            // route. autoOutboundsInterface belongs to the live core's TUN inbound and does not
-            // protect this second xray process, so its proxy outbounds need an explicit sockopt.
-            var settings = await _settings.LoadSettingsAsync().ConfigureAwait(false);
-            var outboundInterface = IsTunActive()
-                ? _tunService.ResolveOutboundInterface(settings.TunOutboundInterface)
-                : null;
-            Debug.WriteLine($"[RealLatencyProbe] 测速出口网卡: {outboundInterface ?? "系统默认路由"}");
+            var ui = SynchronizationContext.Current;
+            void Report(ServerEntry server, int ms)
+            {
+                if (ui is null)
+                    onResult(server, ms);
+                else
+                    ui.Post(_ => onResult(server, ms), null);
+            }
 
+            // A cached settings read completes synchronously. Explicitly hand off the whole
+            // run so even the first port allocation and config build are off the dispatcher.
+            var settings = await _settings.LoadSettingsAsync();
+            var tunActive = IsTunActive();
+            var configuredInterface = settings.TunOutboundInterface;
+            await Task.Run(() => RunCoreAsync(entries, tunActive, configuredInterface, Report, ct), ct);
+        }
+
+        private async Task RunCoreAsync(
+            List<SpeedtestNode> entries,
+            bool tunActive,
+            string? configuredInterface,
+            Action<ServerEntry, int> report,
+            CancellationToken ct)
+        {
             Process? process = null;
 
             try
             {
-                // 3-5. Write the dedicated multi-inbound speed-test config and start the
+                // The live core's TUN routing does not protect the separate test core.
+                var outboundInterface = tunActive
+                    ? _tunService.ResolveOutboundInterface(configuredInterface)
+                    : null;
+                Debug.WriteLine($"[RealLatencyProbe] 测速出口网卡: {outboundInterface ?? "系统默认路由"}");
+
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    entries[i] = entries[i] with { Port = LoopbackPort.PickFree() };
+                }
+
+                // Write the dedicated multi-inbound speed-test config and start the
                 // throwaway core on it. One config carries every node, and the core refuses the
                 // whole file over a single outbound it will not load (a removed Shadowsocks
                 // cipher, a plaintext node step 1 could not rule on). Its error names that
@@ -192,6 +204,7 @@ namespace XrayUI.Services
                 int rejectedNodes = 0;
                 while (true)
                 {
+                    ct.ThrowIfCancellationRequested();
                     string configJson = XrayConfigBuilder.BuildSpeedtestConfig(entries, outboundInterface);
                     await File.WriteAllTextAsync(ConfigPath, configJson, ct).ConfigureAwait(false);
 
@@ -215,12 +228,12 @@ namespace XrayUI.Services
                         // Not a failure one node can be blamed for (or far too many of them).
                         LastError = failure;
                         foreach (var e in entries)
-                            Report(e.Server, -1);
+                            report(e.Server, -1);
                         return;
                     }
 
-                    Debug.WriteLine($"[RealLatencyProbe] 内核拒绝节点 {entries[rejected].Server.Name}: {failure}");
-                    Report(entries[rejected].Server, -1);
+                    Debug.WriteLine($"[RealLatencyProbe] 内核拒绝节点 #{rejected}: {failure}");
+                    report(entries[rejected].Server, -1);
                     entries.RemoveAt(rejected);
                     if (entries.Count == 0)
                     {
@@ -229,11 +242,11 @@ namespace XrayUI.Services
                     }
                 }
 
-                // 6. Probe each server through its own socks port (capped concurrency).
+                // Probe each server through its own socks port (capped concurrency).
                 using var throttle = new SemaphoreSlim(MaxConcurrency);
                 var tasks = new List<Task>(entries.Count);
                 foreach (var e in entries)
-                    tasks.Add(ProbeOneAsync(e.Server, e.Port, throttle, Report, ct));
+                    tasks.Add(ProbeOneAsync(e.Server, e.Port, throttle, report, ct));
 
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
@@ -246,11 +259,11 @@ namespace XrayUI.Services
                 // entries, not servers: a node the core rejected above already has its result.
                 LastError = ex.Message;
                 foreach (var e in entries)
-                    Report(e.Server, -1);
+                    report(e.Server, -1);
             }
             finally
             {
-                // 7. Tear down the throwaway core and its temp config.
+                // Tear down the throwaway core and its temp config.
                 KillAndDispose(process);
 
                 try
