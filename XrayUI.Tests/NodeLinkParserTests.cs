@@ -15,7 +15,13 @@ namespace XrayUI.Tests
         [InlineData("   ")]
         [InlineData("http://example.com")]
         [InlineData("vmess://!!!not-base64!!!")]
+        [InlineData("vmess://ew==")] // Valid Base64, truncated JSON.
         [InlineData("ss://ZZZZ")]
+        [InlineData("ss://aes-256-gcm:pw@example.com:bad")]
+        [InlineData("vless://id@example.com:bad")]
+        [InlineData("hysteria2://pw@example.com:bad")]
+        [InlineData("trojan://pw@example.com:bad")]
+        [InlineData("anytls://pw@example.com:bad")]
         public void Parse_InvalidOrUnsupportedInput_ReturnsNull(string? link)
         {
             Assert.Null(NodeLinkParser.Parse(link!));
@@ -162,6 +168,22 @@ namespace XrayUI.Tests
             Assert.Equal(2, s.AlterId);
             Assert.Equal("none", s.Security);
             Assert.Equal("None", s.Encryption);
+        }
+
+        // ── VLESS and Trojan ──────────────────────────────────────────────────
+
+        [Theory]
+        [InlineData("vless://id@example.com:443", "tcp", "none")]
+        [InlineData("vless://id@example.com:443?type=&security=", "", "")]
+        [InlineData("trojan://pw@example.com:443?type=&security=%20", "tcp", "tls")]
+        [InlineData("trojan://pw@example.com:443?type=WS&security=NONE", "ws", "none")]
+        public void Parse_TransportAndSecurity_RespectProtocolDefaults(string link, string network, string security)
+        {
+            var server = NodeLinkParser.Parse(link);
+
+            Assert.NotNull(server);
+            Assert.Equal(network, server.Network);
+            Assert.Equal(security, server.Security);
         }
 
         // ── VLESS ─────────────────────────────────────────────────────────────

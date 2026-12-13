@@ -470,48 +470,14 @@ namespace XrayUI.Services
                 entry.Encryption = "WireGuard";
                 entry.Username = string.Empty;
                 entry.Password = string.Empty;
-                entry.Uuid = string.Empty;
-                entry.AlterId = 0;
-                entry.Path = string.Empty;
-                entry.WsHost = string.Empty;
-                entry.XhttpMode = string.Empty;
-                entry.XhttpExtra = string.Empty;
-                entry.Sni = string.Empty;
-                entry.Fingerprint = string.Empty;
-                entry.AllowInsecure = false;
-                entry.PinnedPeerCertSha256 = string.Empty;
-                entry.EchConfigList = string.Empty;
-                entry.EchForceQuery = string.Empty;
-                entry.PublicKey = string.Empty;
-                entry.ShortId = string.Empty;
-                entry.SpiderX = string.Empty;
-                entry.Flow = string.Empty;
-                entry.VlessEncryption = string.Empty;
-                entry.Finalmask = string.Empty;
+                ClearStreamFields(entry);
             }
-            else if (entry.Protocol == "socks" || entry.Protocol == "http")
+            else if (entry.Protocol is "socks" or "http")
             {
                 entry.Network = "tcp";
                 entry.Security = "none";
                 entry.Encryption = string.Empty;
-                entry.Uuid = string.Empty;
-                entry.AlterId = 0;
-                entry.Path = string.Empty;
-                entry.WsHost = string.Empty;
-                entry.XhttpMode = string.Empty;
-                entry.XhttpExtra = string.Empty;
-                entry.Sni = string.Empty;
-                entry.Fingerprint = string.Empty;
-                entry.AllowInsecure = false;
-                entry.PinnedPeerCertSha256 = string.Empty;
-                entry.EchConfigList = string.Empty;
-                entry.EchForceQuery = string.Empty;
-                entry.PublicKey = string.Empty;
-                entry.ShortId = string.Empty;
-                entry.SpiderX = string.Empty;
-                entry.Flow = string.Empty;
-                entry.VlessEncryption = string.Empty;
-                entry.Finalmask = string.Empty;
+                ClearStreamFields(entry);
             }
             else
             {
@@ -575,6 +541,28 @@ namespace XrayUI.Services
             }
 
             return entry;
+        }
+
+        private static void ClearStreamFields(ServerEntry entry)
+        {
+            entry.Uuid = string.Empty;
+            entry.AlterId = 0;
+            entry.Path = string.Empty;
+            entry.WsHost = string.Empty;
+            entry.XhttpMode = string.Empty;
+            entry.XhttpExtra = string.Empty;
+            entry.Sni = string.Empty;
+            entry.Fingerprint = string.Empty;
+            entry.AllowInsecure = false;
+            entry.PinnedPeerCertSha256 = string.Empty;
+            entry.EchConfigList = string.Empty;
+            entry.EchForceQuery = string.Empty;
+            entry.PublicKey = string.Empty;
+            entry.ShortId = string.Empty;
+            entry.SpiderX = string.Empty;
+            entry.Flow = string.Empty;
+            entry.VlessEncryption = string.Empty;
+            entry.Finalmask = string.Empty;
         }
 
         public async Task<ServerEntry?> ShowChainProxyDialogAsync(

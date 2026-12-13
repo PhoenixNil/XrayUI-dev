@@ -562,15 +562,15 @@ namespace XrayUI.Services
 
         private static JsonObject BuildProxyOutbound(ServerEntry server, string tag)
         {
-            return server.Protocol.ToLowerInvariant() switch
+            var protocol = server.Protocol.ToLowerInvariant();
+            return protocol switch
             {
                 "vmess" => BuildVmessOutbound(server, tag),
                 "vless" => BuildVlessOutbound(server, tag),
                 "hysteria2" => BuildHysteria2Outbound(server, tag),
                 "trojan" => BuildTrojanOutbound(server, tag),
                 "anytls" => BuildAnyTlsOutbound(server, tag),
-                "socks" => BuildSocksOutbound(server, tag),
-                "http" => BuildHttpOutbound(server, tag),
+                "socks" or "http" => BuildSocksOrHttpOutbound(server, tag, protocol),
                 "wireguard" => BuildWireguardOutbound(server, tag),
                 _ => BuildSsOutbound(server, tag)
             };
@@ -607,32 +607,12 @@ namespace XrayUI.Services
 
         private static JsonObject BuildVmessOutbound(ServerEntry server, string tag)
         {
-            var users = new JsonArray();
-            AddNode(users, new JsonObject
+            return BuildVnextOutbound(server, tag, "vmess", new JsonObject
             {
                 ["id"] = server.Uuid,
                 ["alterId"] = server.AlterId,
                 ["security"] = "auto"
             });
-
-            var vnext = new JsonArray();
-            AddNode(vnext, new JsonObject
-            {
-                ["address"] = server.Host,
-                ["port"] = server.Port,
-                ["users"] = users
-            });
-
-            return new JsonObject
-            {
-                ["tag"] = tag,
-                ["protocol"] = "vmess",
-                ["settings"] = new JsonObject
-                {
-                    ["vnext"] = vnext
-                },
-                ["streamSettings"] = BuildStreamSettings(server)
-            };
         }
 
         private static JsonObject BuildVlessOutbound(ServerEntry server, string tag)
@@ -648,6 +628,11 @@ namespace XrayUI.Services
                 user["flow"] = server.Flow;
             }
 
+            return BuildVnextOutbound(server, tag, "vless", user);
+        }
+
+        private static JsonObject BuildVnextOutbound(ServerEntry server, string tag, string protocol, JsonObject user)
+        {
             var users = new JsonArray();
             AddNode(users, user);
 
@@ -662,7 +647,7 @@ namespace XrayUI.Services
             return new JsonObject
             {
                 ["tag"] = tag,
-                ["protocol"] = "vless",
+                ["protocol"] = protocol,
                 ["settings"] = new JsonObject
                 {
                     ["vnext"] = vnext
@@ -746,7 +731,7 @@ namespace XrayUI.Services
             };
         }
 
-        private static JsonObject BuildSocksOutbound(ServerEntry server, string tag)
+        private static JsonObject BuildSocksOrHttpOutbound(ServerEntry server, string tag, string protocol)
         {
             var serverObject = new JsonObject
             {
@@ -772,41 +757,7 @@ namespace XrayUI.Services
             return new JsonObject
             {
                 ["tag"] = tag,
-                ["protocol"] = "socks",
-                ["settings"] = new JsonObject
-                {
-                    ["servers"] = servers
-                }
-            };
-        }
-
-        private static JsonObject BuildHttpOutbound(ServerEntry server, string tag)
-        {
-            var serverObject = new JsonObject
-            {
-                ["address"] = server.Host,
-                ["port"] = server.Port,
-            };
-
-            if (!string.IsNullOrWhiteSpace(server.Username)
-                || !string.IsNullOrWhiteSpace(server.Password))
-            {
-                var users = new JsonArray();
-                AddNode(users, new JsonObject
-                {
-                    ["user"] = server.Username,
-                    ["pass"] = server.Password,
-                });
-                serverObject["users"] = users;
-            }
-
-            var servers = new JsonArray();
-            AddNode(servers, serverObject);
-
-            return new JsonObject
-            {
-                ["tag"] = tag,
-                ["protocol"] = "http",
+                ["protocol"] = protocol,
                 ["settings"] = new JsonObject
                 {
                     ["servers"] = servers
@@ -1436,16 +1387,8 @@ namespace XrayUI.Services
             };
         }
 
-        private static JsonArray CreateStringArray(params string[] values)
-        {
-            var array = new JsonArray();
-            foreach (var value in values)
-            {
-                AddValue(array, value);
-            }
-
-            return array;
-        }
+        private static JsonArray CreateStringArray(params string[] values) =>
+            CreateStringArray((IEnumerable<string>)values);
 
         private static JsonArray CreateStringArray(IEnumerable<string> values)
         {

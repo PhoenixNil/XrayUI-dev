@@ -252,6 +252,22 @@ namespace XrayUI.Tests
             RoundTrip("socks5://alice:p%40ss%3A1@[2001:db8::1]:1080#S5%20V6");
         }
 
+        [Theory]
+        [InlineData("vless://id@example.com:443?type=tcp&security=none&encryption=none")]
+        [InlineData("hysteria2://pw@example.com:443")]
+        [InlineData("trojan://pw@example.com:443")]
+        [InlineData("anytls://pw@example.com:443")]
+        [InlineData("socks5://example.com:1080")]
+        public void ToLink_OmitsEmptyFragmentAndEscapesNameOnce(string link)
+        {
+            var server = NodeLinkParser.Parse(link);
+            Assert.NotNull(server);
+            Assert.Equal(link, NodeLinkSerializer.ToLink(server));
+
+            server.Name = "A #1/50%?";
+            Assert.Equal(link + "#A%20%231%2F50%25%3F", NodeLinkSerializer.ToLink(server));
+        }
+
         [Fact]
         public void ToLink_UnsupportedOrIncompleteProtocols_ReturnNull()
         {

@@ -149,13 +149,7 @@ namespace XrayUI.Services
             AppendIfNotEmpty(sb, "flow", s.Flow);
             AppendIfNotEmpty(sb, "fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
 
-            // Fragment
-            if (!string.IsNullOrEmpty(s.Name))
-            {
-                sb.Append('#');
-                sb.Append(Uri.EscapeDataString(s.Name));
-            }
-
+            AppendFragment(sb, s.Name);
             return sb.ToString();
         }
 
@@ -225,12 +219,7 @@ namespace XrayUI.Services
                 }
             }
 
-            if (!string.IsNullOrEmpty(s.Name))
-            {
-                sb.Append('#');
-                sb.Append(Uri.EscapeDataString(s.Name));
-            }
-
+            AppendFragment(sb, s.Name);
             return sb.ToString();
         }
 
@@ -298,12 +287,7 @@ namespace XrayUI.Services
                 AddIfNotEmpty("fm", finalmask);
             }
 
-            if (!string.IsNullOrEmpty(s.Name))
-            {
-                sb.Append('#');
-                sb.Append(Uri.EscapeDataString(s.Name));
-            }
-
+            AppendFragment(sb, s.Name);
             return sb.ToString();
         }
 
@@ -362,12 +346,7 @@ namespace XrayUI.Services
                 Add("insecure", "1");
             Add("fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
 
-            if (!string.IsNullOrEmpty(s.Name))
-            {
-                sb.Append('#');
-                sb.Append(Uri.EscapeDataString(s.Name));
-            }
-
+            AppendFragment(sb, s.Name);
             return sb.ToString();
         }
 
@@ -393,12 +372,7 @@ namespace XrayUI.Services
             sb.Append(':');
             sb.Append(s.Port);
 
-            if (!string.IsNullOrEmpty(s.Name))
-            {
-                sb.Append('#');
-                sb.Append(Uri.EscapeDataString(s.Name));
-            }
-
+            AppendFragment(sb, s.Name);
             return sb.ToString();
         }
 
@@ -409,6 +383,15 @@ namespace XrayUI.Services
         {
             if (string.IsNullOrEmpty(host)) return string.Empty;
             return host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
+        }
+
+        private static void AppendFragment(StringBuilder sb, string? name)
+        {
+            if (!string.IsNullOrEmpty(name))
+            {
+                sb.Append('#');
+                sb.Append(Uri.EscapeDataString(name));
+            }
         }
 
         private static void AppendParam(StringBuilder sb, string key, string value, bool first)
