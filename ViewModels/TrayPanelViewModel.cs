@@ -1,32 +1,49 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using XrayUI.Helpers;
 using XrayUI.Models;
+using XrayUI.Services;
 
 namespace XrayUI.ViewModels
 {
     /// <summary>
     /// The panel a left click on the tray icon opens: connection state, routing mode and the two
-    /// proxy switches, reachable without bringing the main window back.
+    /// proxy switches, reachable without bringing the main window back, plus a node list it can
+    /// drill into to switch nodes.
     ///
     /// The panel is rebuilt on every open and this VM is disposed when it closes. All of its
     /// bindings go through this object instead of straight onto ControlPanelViewModel, so every
     /// subscription into the long-lived view models is owned here and dropped in
     /// <see cref="Dispose"/>. Bound directly, x:Bind's change trackers would stay subscribed to
-    /// them after each panel closed, until a later change found the panel collected.
+    /// them after each panel closed, until a later change found the panel collected. The view
+    /// separately tracks latency for its realized rows only.
     /// </summary>
     public sealed partial class TrayPanelViewModel : ObservableObject, IDisposable
     {
+        // Up to this many nodes the list shows them all. Past it the list stops at five and a half
+        // rows, the half row showing there is more to scroll to, and the header offers a search.
+        private const int MaxUnscrolledNodeRows = 5;
+
         private readonly MainViewModel _main;
         private readonly Action _openMainWindow;
         private readonly Action _exitApplication;
         private readonly DispatcherQueue _dispatcher;
+        // Captured once: unsubscribed from the same collection in Dispose.
+        private readonly ObservableCollection<ServerEntry> _servers;
 
         // The node the panel describes (MainViewModel.DisplayedServer), watched for a rename or a
         // protocol change.
         private ServerEntry? _server;
+        private List<TrayNodeItem> _allPickerItems = [];
+        private string _nodeSearchQuery = string.Empty;
+        private bool _refreshQueued;
+        private bool _disposed;
 
         /// <param name="openMainWindow">Brings the main window back the way a double-click does.</param>
         /// <param name="exitApplication">Quits the app, as the tray menu's exit item does.</param>
@@ -36,9 +53,11 @@ namespace XrayUI.ViewModels
             _openMainWindow  = openMainWindow;
             _exitApplication = exitApplication;
             _dispatcher      = DispatcherQueue.GetForCurrentThread();
+            _servers         = main.ServerList.Servers;
 
             _main.PropertyChanged += OnMainPropertyChanged;
             Panel.PropertyChanged += OnPanelPropertyChanged;
+            _servers.CollectionChanged += OnServersCollectionChanged;
             TrackServer();
         }
 
@@ -90,6 +109,171 @@ namespace XrayUI.ViewModels
 
         public Visibility IdleDotVisibility =>
             !Panel.IsRunning && !Panel.IsReapplying ? Visibility.Visible : Visibility.Collapsed;
+
+        // ── Node list ─────────────────────────────────────────────────────────
+
+        [ObservableProperty]
+        public partial bool IsNodePickerOpen { get; private set; }
+
+        // Shown whenever there is a node to pick, including mid-switch, when it only greys out.
+        public Visibility NodeChevronVisibility => _servers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Not during a connect, stop or switch: a pick would only queue behind it.
+        private bool CanOpenNodePicker() => _servers.Count > 0 && !Panel.IsReapplying;
+
+        /// <summary>Based on the full server count so filtering never resizes the panel.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(SearchButtonVisibility))]
+        public partial double PickerVisibleRows { get; private set; }
+
+        // Only a list long enough to scroll offers the search.
+        private bool CanSearchNodes => PickerVisibleRows > MaxUnscrolledNodeRows;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(SearchButtonVisibility))]
+        public partial bool IsNodeSearchOpen { get; private set; }
+
+        public Visibility SearchButtonVisibility =>
+            CanSearchNodes && !IsNodeSearchOpen ? Visibility.Visible : Visibility.Collapsed;
+
+        public string NodeSearchQuery
+        {
+            get => _nodeSearchQuery;
+            set
+            {
+                if (SetProperty(ref _nodeSearchQuery, value ?? string.Empty) && IsNodePickerOpen)
+                    FilterPickerItems();
+            }
+        }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(PickerSelectedItem), nameof(EmptyPickerVisibility))]
+        public partial IReadOnlyList<TrayNodeItem> PickerItems { get; private set; } = [];
+
+        // The displayed node ranks first whenever it survives the filter.
+        public TrayNodeItem? PickerSelectedItem =>
+            PickerItems.Count > 0 && ReferenceEquals(PickerItems[0].Server, _server) ? PickerItems[0] : null;
+
+        public Visibility EmptyPickerVisibility => PickerItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        [RelayCommand(CanExecute = nameof(CanOpenNodePicker))]
+        private void OpenNodePicker()
+        {
+            if (IsNodePickerOpen || !CanOpenNodePicker()) return;
+
+            RebuildPickerItems();
+            IsNodePickerOpen = true;
+        }
+
+        [RelayCommand]
+        private void CloseNodePicker()
+        {
+            IsNodePickerOpen = false;
+            CloseNodeSearch();
+            _allPickerItems = [];
+            PickerItems = _allPickerItems;
+        }
+
+        [RelayCommand]
+        private void OpenNodeSearch() => StartNodeSearch(string.Empty);
+
+        /// <summary>Opens the search, or carries on in an open one, with <paramref name="text"/>
+        /// typed into it, as typing at the list does. False when this list has no search to open.</summary>
+        public bool StartNodeSearch(string text)
+        {
+            // An active search survives a subscription shrinking below the threshold.
+            if (!IsNodePickerOpen || (!IsNodeSearchOpen && !CanSearchNodes)) return false;
+            // The query is empty whenever the search is closed, so appending also starts one.
+            NodeSearchQuery += text;
+            IsNodeSearchOpen = true;
+            return true;
+        }
+
+        /// <summary>Clears and closes the search: the title and the whole list come back.</summary>
+        public void CloseNodeSearch()
+        {
+            if (!IsNodeSearchOpen) return;
+            NodeSearchQuery = string.Empty;
+            IsNodeSearchOpen = false;
+        }
+
+        /// <summary>
+        /// Back to the overview, which shows the outcome. Connected, a different node switches the
+        /// live session over to it; the panel then shows the switch in progress, and a failure
+        /// brings the main window back for its error dialog. Disconnected, it only becomes the
+        /// selection, leaving connecting, or turning TUN on first, to the user.
+        /// </summary>
+        /// <remarks>The view calls this after the list has finished raising its click, so the pick
+        /// can run before the overview returns: it comes back already showing the result, and the
+        /// window refits around that rather than around the node it replaced.</remarks>
+        public void SelectNode(TrayNodeItem item)
+        {
+            if (!IsNodePickerOpen || _disposed) return;
+            if (item.CanRun && !Panel.IsReapplying)
+                PickNode(item.Server);
+            CloseNodePicker();
+        }
+
+        private void PickNode(ServerEntry server)
+        {
+            // The list is a snapshot; a refresh may have dropped the node since it was built. The
+            // node already shown (live, or selected) needs nothing done.
+            if (!_servers.Contains(server) || ReferenceEquals(server, _main.DisplayedServer)) return;
+
+            // RevealServer rather than setting SelectedServer: it also clears the main list's
+            // search and group filter, which would otherwise hide the node and drop the selection.
+            // Connected, the session then moves to the new selection the way the main list's own
+            // switch does, following it through a subscription refresh.
+            _main.ServerList.RevealServer(server);
+            if (Panel.IsRunning)
+                _ = Panel.SwitchToSelectedServerAsync();
+        }
+
+        /// <summary>Enter in the search box: the first match that can be picked.</summary>
+        public void SelectFirstMatch()
+        {
+            var first = PickerItems.FirstOrDefault(item => item.CanRun);
+            if (first is not null) SelectNode(first);
+        }
+
+        private void RebuildPickerItems()
+        {
+            // Rank nodes and resolve chain availability once per refresh, outside the typing path.
+            var running = Panel.IsRunning;
+            var ordered = TrayNodePickerOrder.Order(_servers, _server, _main.RecentServerIds);
+            _allPickerItems = ordered.Select(server => new TrayNodeItem(
+                server,
+                isRunning: running && ReferenceEquals(server, _server),
+                canRun: _main.ServerList.CanRunServer(server))).ToList();
+            FilterPickerItems();
+            PickerVisibleRows = Math.Min(_servers.Count, MaxUnscrolledNodeRows + 0.5);
+        }
+
+        private void FilterPickerItems()
+        {
+            var query = NodeSearchQuery.Trim();
+            PickerItems = query.Length == 0
+                ? _allPickerItems
+                : _allPickerItems.FindAll(item => item.Server.MatchesNameSearch(query));
+        }
+
+        // Coalesced: one refresh for any burst of changes, after the burst. A subscription refresh
+        // adds and removes nodes one by one.
+        private void QueueRefresh()
+        {
+            if (_refreshQueued) return;
+            _refreshQueued = true;
+            Defer(() =>
+            {
+                _refreshQueued = false;
+                if (_disposed) return;
+                OnPropertyChanged(nameof(NodeChevronVisibility));
+                OpenNodePickerCommand.NotifyCanExecuteChanged();
+                if (!IsNodePickerOpen) return;
+                if (_servers.Count == 0) CloseNodePicker();
+                else RebuildPickerItems();
+            });
+        }
 
         // ── Routing ───────────────────────────────────────────────────────────
 
@@ -151,8 +335,10 @@ namespace XrayUI.ViewModels
                 case nameof(MainViewModel.ActiveServerName):
                     OnPropertyChanged(nameof(ServerName));
                     break;
+                // Also raised on every IsRunning change, which moves the list's connected dot.
                 case nameof(MainViewModel.DisplayedServer):
                     TrackServer();
+                    QueueRefresh();
                     break;
             }
         }
@@ -168,6 +354,7 @@ namespace XrayUI.ViewModels
                 case nameof(ControlPanelViewModel.IsReapplying):
                     OnPropertyChanged(nameof(IsBusy));
                     NotifyStatusChanged();
+                    OpenNodePickerCommand.NotifyCanExecuteChanged();
                     break;
                 case nameof(ControlPanelViewModel.CanStartStop):
                     ToggleConnectionCommand.NotifyCanExecuteChanged();
@@ -210,6 +397,8 @@ namespace XrayUI.ViewModels
             }
         }
 
+        private void OnServersCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueRefresh();
+
         private void TrackServer()
         {
             var server = _main.DisplayedServer;
@@ -249,8 +438,10 @@ namespace XrayUI.ViewModels
 
         public void Dispose()
         {
+            _disposed = true;
             _main.PropertyChanged -= OnMainPropertyChanged;
             Panel.PropertyChanged -= OnPanelPropertyChanged;
+            _servers.CollectionChanged -= OnServersCollectionChanged;
             if (_server is not null) _server.PropertyChanged -= OnServerPropertyChanged;
             _server = null;
         }

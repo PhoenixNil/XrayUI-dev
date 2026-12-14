@@ -166,6 +166,27 @@
   <data name="TrayPanel_NodeLabel.Text" xml:space="preserve">
     <value>Node</value>
   </data>
+  <data name="TrayPanel_SwitchNode" xml:space="preserve">
+    <value>Switch node</value>
+    <comment>Tooltip and accessible name of the tray panel's node block, which opens the node list.</comment>
+  </data>
+  <data name="TrayPanel_PickerTitle.Text" xml:space="preserve">
+    <value>Select node</value>
+  </data>
+  <data name="TrayPanel_Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="TrayPanel_SearchNodes" xml:space="preserve">
+    <value>Search nodes</value>
+    <comment>The node list's search button and the placeholder of the search box it opens.</comment>
+  </data>
+  <data name="TrayPanel_NoMatchingNodes.Text" xml:space="preserve">
+    <value>No matching nodes</value>
+  </data>
+  <data name="TrayPanel_NodeUnavailable" xml:space="preserve">
+    <value>Unavailable</value>
+    <comment>Shown in the tray panel's node list in place of the latency, for a proxy chain whose hops no longer exist.</comment>
+  </data>
   <data name="ServerList_Edit" xml:space="preserve">
     <value>Edit</value>
   </data>

@@ -388,8 +388,7 @@ namespace XrayUI.ViewModels
         public IReadOnlyList<ServerEntry> SearchServers(string query)
         {
             return Servers
-                .Where(s => !string.IsNullOrEmpty(s.Name) &&
-                            s.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Where(s => s.MatchesNameSearch(query))
                 .Take(MaxSearchSuggestions)
                 .ToArray();
         }
@@ -675,8 +674,7 @@ namespace XrayUI.ViewModels
                 _ => Servers,
             };
 
-            var filtered = query.Length == 0 ? candidates : candidates.Where(s =>
-                !string.IsNullOrEmpty(s.Name) && s.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+            var filtered = query.Length == 0 ? candidates : candidates.Where(s => s.MatchesNameSearch(query));
             IEnumerable<ServerEntry> ordered = SortMode switch
             {
                 ServerSortMode.Active =>

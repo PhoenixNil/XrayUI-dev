@@ -273,8 +273,12 @@ public static class L
     public static string Tray_Exit             => Loc.GetString("Tray_Exit");
     // Tray_TooltipRunning is parameterized ("XrayUI - {0}") — use Loc.Format at the call site.
     public static string Tray_TooltipIdle      => Loc.GetString("Tray_TooltipIdle");
-    public static string TrayPanel_Connected   => Loc.GetString("TrayPanel_Connected");
-    public static string TrayPanel_OpenMain    => Loc.GetString("TrayPanel_OpenMain");
+    public static string TrayPanel_Connected       => Loc.GetString("TrayPanel_Connected");
+    public static string TrayPanel_OpenMain        => Loc.GetString("TrayPanel_OpenMain");
+    public static string TrayPanel_SwitchNode      => Loc.GetString("TrayPanel_SwitchNode");
+    public static string TrayPanel_Back            => Loc.GetString("TrayPanel_Back");
+    public static string TrayPanel_SearchNodes     => Loc.GetString("TrayPanel_SearchNodes");
+    public static string TrayPanel_NodeUnavailable => Loc.GetString("TrayPanel_NodeUnavailable");
 
     // ── Taskbar Jump List ──────────────────────────────────────────────────
     public static string JumpList_Recent           => Loc.GetString("JumpList_Recent");

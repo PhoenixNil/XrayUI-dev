@@ -70,9 +70,7 @@ namespace XrayUI.Views
             var match = ViewModel.Servers.FirstOrDefault(s =>
                 string.Equals(s.Name, query, StringComparison.OrdinalIgnoreCase));
 
-            match ??= ViewModel.Servers.FirstOrDefault(s =>
-                !string.IsNullOrEmpty(s.Name) &&
-                s.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+            match ??= ViewModel.Servers.FirstOrDefault(s => s.MatchesNameSearch(query));
 
             if (match != null)
             {

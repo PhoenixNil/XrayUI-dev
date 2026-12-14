@@ -251,6 +251,10 @@ namespace XrayUI.Models
         [JsonIgnore]
         public bool IsChain => string.Equals(Protocol, "chain", System.StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>Matches a trimmed name filter in the main and tray server lists.</summary>
+        public bool MatchesNameSearch(string? query) =>
+            string.IsNullOrEmpty(query) || Name?.Contains(query, System.StringComparison.OrdinalIgnoreCase) == true;
+
         /// <summary>
         /// Latency formatted for display: "30 ms" for a measurement, a timeout label for a
         /// failed probe (negative sentinel such as -1), empty when not measured.

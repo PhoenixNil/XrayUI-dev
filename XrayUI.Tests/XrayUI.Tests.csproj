@@ -57,6 +57,9 @@
     <Compile Include="..\Services\TunCommandRunner.cs" Link="Prod\Services\TunCommandRunner.cs" />
     <Compile Include="..\Services\JumpListRequest.cs" Link="Prod\Services\JumpListRequest.cs" />
     <Compile Include="..\Services\RecentConnectionHistory.cs" Link="Prod\Services\RecentConnectionHistory.cs" />
+    <Compile Include="..\Services\TrayNodePickerOrder.cs" Link="Prod\Services\TrayNodePickerOrder.cs" />
+    <Compile Include="..\ViewModels\TrayNodeItem.cs" Link="Prod\ViewModels\TrayNodeItem.cs" />
+    <Compile Include="..\ViewModels\TrayPanelViewModel.cs" Link="Prod\ViewModels\TrayPanelViewModel.cs" />
     <Compile Include="..\Services\RouteTestProtocol.cs" Link="Prod\Services\RouteTestProtocol.cs" />
     <Compile Include="..\Services\CoreStartupDiagnosis.cs" Link="Prod\Services\CoreStartupDiagnosis.cs" />
     <Compile Include="..\Services\PlaintextProxyRule.cs" Link="Prod\Services\PlaintextProxyRule.cs" />

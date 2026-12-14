@@ -17,10 +17,16 @@ public sealed class JumpListService
     private static readonly IReadOnlySet<string> NoRemovals = new HashSet<string>();
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private List<string>? _history;
+    // Replaced whole, never mutated in place, so RecentServerIds can hand the current list to
+    // readers outside _gate. Written from the Shell STA as well as the UI thread.
+    private volatile List<string>? _history;
     // What the taskbar shows now, so a refresh that changes nothing skips the Shell commit.
     // Null forces the next commit: nothing published yet, or Shell removals made it stale.
     private JumpListEntry[]? _published;
+
+    /// <summary>Recent connection ids, most recent first, as last loaded or saved. Empty until the
+    /// first refresh has read the history file.</summary>
+    public IReadOnlyList<string> RecentServerIds => _history ?? [];
 
     public async Task RefreshAsync(IEnumerable<ServerEntry> servers, string? connectedId = null)
     {

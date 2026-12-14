@@ -1,26 +1,18 @@
 ﻿using System;
 using System.Numerics;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
 
 namespace XrayUI.Helpers
 {
     /// <summary>
-    /// Composition-driven cross-fade for the main↔mini window-mode switch.
-    ///
-    /// The outgoing panel just snaps away (so the click stays
-    /// as responsive as a plain switch); the incoming panel scales + fades in as a
-    /// short, non-blocking entrance flourish.
-    ///
-    /// The animation runs on the Composition (render) thread, so it stays smooth
-    /// even while the UI thread is busy resizing.
+    /// The incoming view fades in on the composition thread while the window resizes.
+    /// Main and mini views scale up. The tray overview and node list slide in.
     /// </summary>
     internal static class WindowModeTransition
     {
-
-        private const float ShrunkScale = 0.90f;
-
-
+        private static readonly Vector3 ShrunkScale = new(0.9f, 0.9f, 1f);
         private static readonly TimeSpan InDuration = TimeSpan.FromMilliseconds(160);
 
         /// <summary>
@@ -31,14 +23,9 @@ namespace XrayUI.Helpers
         {
             var visual = ElementCompositionPreview.GetElementVisual(element);
             visual.Opacity = 0f;
-            visual.Scale = new Vector3(ShrunkScale, ShrunkScale, 1f);
+            visual.Scale = ShrunkScale;
         }
 
-        /// <summary>
-        /// Fade + scale the newly visible panel up to its resting state. Fire-and-forget:
-        /// the animation lives on the render thread, and nothing awaits its completion, so
-        /// there's no Task/ScopedBatch plumbing to signal one.
-        /// </summary>
         public static void FadeIn(FrameworkElement element)
         {
             // The window just resized; force a layout pass so CenterPoint uses the
@@ -46,27 +33,38 @@ namespace XrayUI.Helpers
             element.UpdateLayout();
 
             var visual = ElementCompositionPreview.GetElementVisual(element);
-            var compositor = visual.Compositor;
-
-            // Pivot the scale around the panel's center, not its top-left corner.
             visual.CenterPoint = new Vector3(
                 (float)(element.ActualWidth  / 2),
                 (float)(element.ActualHeight / 2),
                 0f);
+            AnimateEntrance(visual, "Scale", ShrunkScale, Vector3.One);
+        }
 
-            // Ease-out (Fluent "Decelerate"): arrive fast, settle softly.
-            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
+        public static void SlideIn(UIElement element, float fromX)
+        {
+            // Layout owns Offset, so animate Translation independently.
+            ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+            var visual = ElementCompositionPreview.GetElementVisual(element);
+            AnimateEntrance(visual, "Translation", new Vector3(fromX, 0f, 0f), Vector3.Zero);
+        }
+
+        private static void AnimateEntrance(Visual visual, string property, Vector3 from, Vector3 to)
+        {
+            var compositor = visual.Compositor;
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1f));
 
             var fade = compositor.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(0f, 0f);
             fade.InsertKeyFrame(1f, 1f, ease);
             fade.Duration = InDuration;
 
-            var scale = compositor.CreateVector3KeyFrameAnimation();
-            scale.InsertKeyFrame(1f, Vector3.One, ease);
-            scale.Duration = InDuration;
+            var motion = compositor.CreateVector3KeyFrameAnimation();
+            motion.InsertKeyFrame(0f, from);
+            motion.InsertKeyFrame(1f, to, ease);
+            motion.Duration = InDuration;
 
             visual.StartAnimation("Opacity", fade);
-            visual.StartAnimation("Scale", scale);
+            visual.StartAnimation(property, motion);
         }
     }
 }
