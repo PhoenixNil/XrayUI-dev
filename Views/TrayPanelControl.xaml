@@ -5,258 +5,439 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:views="using:XrayUI.Views"
+             xmlns:vm="using:XrayUI.ViewModels"
              mc:Ignorable="d">
 
-    <!-- Fixed width: the panel window sizes itself to this content. -->
-    <Grid Width="340"
-          Padding="16"
-          RowSpacing="12">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <!-- The default hover fill lightens, which vanishes on the light acrylic; light mode darkens
+         instead, like the subtle buttons of Windows' own flyouts. Dark keeps the default. Shared
+         by every transparent button in the panel. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                    <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Default">
+                    <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="ControlFillColorSecondaryBrush" />
+                    <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="ControlFillColorTertiaryBrush" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+            <Style x:Key="TrayIconButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="28" />
+                <Setter Property="Height" Value="28" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Background" Value="Transparent" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
 
-        <!-- Header: the tray icon's own blue/green picture, then start or stop, the main window
-             and quit. -->
-        <Grid ColumnDefinitions="Auto,*,Auto"
-              ColumnSpacing="8">
-            <Image Width="20"
-                   Height="20"
-                   VerticalAlignment="Center"
-                   Source="{x:Bind AppIconFor(ViewModel.ShowsRunning), Mode=OneWay}" />
-            <TextBlock x:Uid="TrayPanel_Title"
-                       Grid.Column="1"
+    <!-- Fixed width: the panel window sizes itself to whichever view is showing. -->
+    <Grid Width="340">
+        <Grid x:Name="OverviewPanel"
+              Padding="16"
+              RowDefinitions="Auto,Auto,Auto,Auto"
+              RowSpacing="12"
+              Visibility="{x:Bind ViewModel.IsNodePickerOpen, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
 
+            <!-- Header: the tray icon's own blue/green picture, then start or stop, the main window
+                 and quit. -->
+            <Grid ColumnDefinitions="Auto,*,Auto"
+                  ColumnSpacing="8">
+                <Image Width="20"
+                       Height="20"
                        VerticalAlignment="Center"
-                       Text="快速访问" />
+                       Source="{x:Bind AppIconFor(ViewModel.ShowsRunning), Mode=OneWay}" />
+                <TextBlock x:Uid="TrayPanel_Title"
+                           Grid.Column="1"
+                           VerticalAlignment="Center"
+                           Text="快速访问" />
 
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            Spacing="4">
+                    <!-- One button keeps its focus while the glyph morphs between play and stop. -->
+                    <Button x:Name="ConnectionButton"
+                            AutomationProperties.AutomationId="TrayPanelConnectionButton"
+                            Style="{StaticResource TrayIconButtonStyle}"
+                            VerticalAlignment="Center"
+                            Command="{x:Bind ViewModel.ToggleConnectionCommand}">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="IdleForeground" Color="{ThemeResource TextFillColorPrimary}" />
+                            <SolidColorBrush x:Key="StopForeground" Color="{ThemeResource SystemFillColorCritical}" />
+                            <SolidColorBrush x:Key="ConnectionStroke" Color="{ThemeResource TextFillColorPrimary}" />
+                            <SolidColorBrush x:Key="ConnectionFill" Color="Transparent" />
+                        </Button.Resources>
+                        <!-- Drawn on a 24-unit grid and scaled to 15. Idle, play is a 1.4-unit outline,
+                             about the 0.8 DIP of the neighbouring icons. Connected, stop is a solid red
+                             square like the Snipping Tool's: a thick stroke in the fill colour rounds its
+                             corners. Play and stop are both four points, so a storyboard can move each
+                             point from one shape to the other. -->
+                        <Viewbox Width="15"
+                                 Height="15"
+                                 IsHitTestVisible="False">
+                            <Path x:Name="ConnectionGlyph"
+                                  Width="24"
+                                  Height="24"
+                                  StrokeThickness="1.4"
+                                  StrokeLineJoin="Round">
+                                <Path.Data>
+                                    <PathGeometry>
+                                        <PathFigure x:Name="GlyphFigure"
+                                                    IsClosed="True">
+                                            <LineSegment x:Name="GlyphSegment1" />
+                                            <LineSegment x:Name="GlyphSegment2" />
+                                            <LineSegment x:Name="GlyphSegment3" />
+                                        </PathFigure>
+                                    </PathGeometry>
+                                </Path.Data>
+                            </Path>
+                        </Viewbox>
+                    </Button>
 
-            <StackPanel Grid.Column="2"
-                        Orientation="Horizontal"
-                        Spacing="4">
-                <!-- The default hover fill lightens, which vanishes on the light acrylic; light
-                     mode darkens instead, like the subtle buttons of Windows' own flyouts. Dark
-                     keeps the default. -->
-                <StackPanel.Resources>
-                    <ResourceDictionary>
-                        <ResourceDictionary.ThemeDictionaries>
-                            <ResourceDictionary x:Key="Light">
-                                <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
-                                <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
-                            </ResourceDictionary>
-                            <ResourceDictionary x:Key="Default">
-                                <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="ControlFillColorSecondaryBrush" />
-                                <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="ControlFillColorTertiaryBrush" />
-                            </ResourceDictionary>
-                        </ResourceDictionary.ThemeDictionaries>
-                        <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
-                    </ResourceDictionary>
-                </StackPanel.Resources>
-                <!-- One button keeps its focus while the glyph morphs between play and stop. -->
-                <Button x:Name="ConnectionButton"
-                        AutomationProperties.AutomationId="TrayPanelConnectionButton"
-                        Width="28"
-                        Height="28"
-                        VerticalAlignment="Center"
-                        Padding="0"
-                        BorderThickness="0"
-                        Background="Transparent"
-                        Command="{x:Bind ViewModel.ToggleConnectionCommand}">
-                    <Button.Resources>
-                        <SolidColorBrush x:Key="IdleForeground" Color="{ThemeResource TextFillColorPrimary}" />
-                        <SolidColorBrush x:Key="StopForeground" Color="{ThemeResource SystemFillColorCritical}" />
-                        <SolidColorBrush x:Key="ConnectionStroke" Color="{ThemeResource TextFillColorPrimary}" />
-                        <SolidColorBrush x:Key="ConnectionFill" Color="Transparent" />
-                    </Button.Resources>
-                    <!-- Drawn on a 24-unit grid and scaled to 15. Idle, play is a 1.4-unit outline,
-                         about the 0.8 DIP of the neighbouring icons. Connected, stop is a solid red
-                         square like the Snipping Tool's: a thick stroke in the fill colour rounds its
-                         corners. Play and stop are both four points, so a storyboard can move each
-                         point from one shape to the other. -->
-                    <Viewbox Width="15"
-                             Height="15"
-                             IsHitTestVisible="False">
-                        <Path x:Name="ConnectionGlyph"
-                              Width="24"
-                              Height="24"
-                              StrokeThickness="1.4"
-                              StrokeLineJoin="Round">
-                            <Path.Data>
-                                <PathGeometry>
-                                    <PathFigure x:Name="GlyphFigure"
-                                                IsClosed="True">
-                                        <LineSegment x:Name="GlyphSegment1" />
-                                        <LineSegment x:Name="GlyphSegment2" />
-                                        <LineSegment x:Name="GlyphSegment3" />
-                                    </PathFigure>
-                                </PathGeometry>
-                            </Path.Data>
-                        </Path>
-                    </Viewbox>
-                </Button>
+                    <Button x:Name="OpenMainButton"
+                            AutomationProperties.AutomationId="TrayPanelOpenMainButton"
+                            Style="{StaticResource TrayIconButtonStyle}"
+                            BorderBrush="Transparent"
+                            Command="{x:Bind ViewModel.OpenMainWindowCommand}">
+                        <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+                    </Button>
 
-                <Button x:Name="OpenMainButton"
-                        AutomationProperties.AutomationId="TrayPanelOpenMainButton"
-                        Width="28"
-                        Height="28"
-                        Padding="0"
-                        BorderThickness="0"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        Command="{x:Bind ViewModel.OpenMainWindowCommand}">
-                    <FontIcon Glyph="&#xE8A7;"  FontSize="14"/>
-                </Button>
+                    <!-- Fluent System Icons arrow_exit_20_regular: Segoe has no sign-out glyph that
+                         also exists on Windows 10. -->
+                    <Button x:Name="ExitButton"
+                            AutomationProperties.AutomationId="TrayPanelExitButton"
+                            Style="{StaticResource TrayIconButtonStyle}"
+                            BorderBrush="Transparent"
+                            Command="{x:Bind ViewModel.ExitApplicationCommand}">
+                        <Viewbox Width="16"
+                                 Height="16">
+                            <Grid Width="20"
+                                  Height="20">
+                                <PathIcon
+                                    Data="M12.5 17C12.7761 17 13 16.7761 13 16.5C13 16.2239 12.7761 16 12.5 16H6C4.89543 16 4 15.1046 4 14V6C4 4.89543 4.89543 4 6 4H12.5C12.7761 4 13 3.77614 13 3.5C13 3.22386 12.7761 3 12.5 3H6C4.34315 3 3 4.34315 3 6V14C3 15.6569 4.34315 17 6 17H12.5ZM13.6464 6.14645C13.8417 5.95118 14.1583 5.95118 14.3536 6.14645L17.8536 9.64645C18.0488 9.84171 18.0488 10.1583 17.8536 10.3536L14.3536 13.8536C14.1583 14.0488 13.8417 14.0488 13.6464 13.8536C13.4512 13.6583 13.4512 13.3417 13.6464 13.1464L16.2929 10.5H7.5C7.22386 10.5 7 10.2761 7 10C7 9.72386 7.22386 9.5 7.5 9.5H16.2929L13.6464 6.85355C13.4512 6.65829 13.4512 6.34171 13.6464 6.14645Z" />
+                            </Grid>
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
+            </Grid>
 
-                <!-- Fluent System Icons arrow_exit_20_regular: Segoe has no sign-out glyph that
-                     also exists on Windows 10. -->
-                <Button x:Name="ExitButton"
-                        AutomationProperties.AutomationId="TrayPanelExitButton"
-                        Width="28"
-                        Height="28"
-                        Padding="0"
-                        BorderThickness="0"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        Command="{x:Bind ViewModel.ExitApplicationCommand}">
-                    <Viewbox Width="16"
-                             Height="16">
-                        <Grid Width="20"
-                              Height="20">
-                            <PathIcon
-                                Data="M12.5 17C12.7761 17 13 16.7761 13 16.5C13 16.2239 12.7761 16 12.5 16H6C4.89543 16 4 15.1046 4 14V6C4 4.89543 4.89543 4 6 4H12.5C12.7761 4 13 3.77614 13 3.5C13 3.22386 12.7761 3 12.5 3H6C4.34315 3 3 4.34315 3 6V14C3 15.6569 4.34315 17 6 17H12.5ZM13.6464 6.14645C13.8417 5.95118 14.1583 5.95118 14.3536 6.14645L17.8536 9.64645C18.0488 9.84171 18.0488 10.1583 17.8536 10.3536L14.3536 13.8536C14.1583 14.0488 13.8417 14.0488 13.6464 13.8536C13.4512 13.6583 13.4512 13.3417 13.6464 13.1464L16.2929 10.5H7.5C7.22386 10.5 7 10.2761 7 10C7 9.72386 7.22386 9.5 7.5 9.5H16.2929L13.6464 6.85355C13.4512 6.65829 13.4512 6.34171 13.6464 6.14645Z" />
-                        </Grid>
-                    </Viewbox>
-                </Button>
-            </StackPanel>
+            <!-- The node block opens the node list. The button reaches past the text by its padding
+                 and its negative margin takes that back, so the text sits where it did and only the
+                 hover fill spreads. Its foreground reaches only the chevron, which brightens on hover
+                 and greys out while a switch runs; the text keeps its own colours. -->
+            <Button x:Name="NodeButton"
+                    Grid.Row="1"
+                    AutomationProperties.AutomationId="TrayPanelNodeButton"
+                    Margin="-8,-6"
+                    Padding="8,6"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    BorderThickness="0"
+                    Background="Transparent"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Command="{x:Bind ViewModel.OpenNodePickerCommand}">
+                <!-- The node's name across the whole width but the chevron's, so a long one is cut at
+                     the same place whatever state text sits below it. Underneath: its protocol in the
+                     protocol's colour, with the state level with it on the right. -->
+                <Grid ColumnDefinitions="*,Auto"
+                      RowDefinitions="Auto,Auto"
+                      ColumnSpacing="16"
+                      RowSpacing="2">
+                    <!-- Left-aligned, so the chevron follows a short name and a long one is cut
+                         before it. One line whatever the name: the style wraps by default, and a
+                         second line would change the panel's height whenever the node does. -->
+                    <Grid Grid.ColumnSpan="2"
+                          HorizontalAlignment="Left"
+                          ColumnDefinitions="*,Auto"
+                          ColumnSpacing="4">
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{x:Bind ViewModel.ServerName, Mode=OneWay}" />
+                        <FontIcon Grid.Column="1"
+                                  Margin="0,1,0,0"
+                                  VerticalAlignment="Center"
+                                  FontSize="12"
+                                  Glyph="&#xE76C;"
+                                  Visibility="{x:Bind ViewModel.NodeChevronVisibility, Mode=OneWay}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1"
+                          VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{x:Bind ViewModel.Protocol, Mode=OneWay, Converter={StaticResource ProtocolToBrushConverter}}"
+                                   Text="{x:Bind ViewModel.ProtocolText, Mode=OneWay}"
+                                   Visibility="{x:Bind ViewModel.ProtocolVisibility, Mode=OneWay}" />
+                        <TextBlock x:Uid="TrayPanel_NodeLabel"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="节点"
+                                   Visibility="{x:Bind ViewModel.NodeLabelVisibility, Mode=OneWay}" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="1"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal"
+                                Spacing="6">
+                        <Ellipse Width="8"
+                                 Height="8"
+                                 VerticalAlignment="Center"
+                                 Fill="{StaticResource StateSuccessBrush}"
+                                 Visibility="{x:Bind ViewModel.ConnectedDotVisibility, Mode=OneWay}" />
+                        <Ellipse Width="8"
+                                 Height="8"
+                                 VerticalAlignment="Center"
+                                 Fill="{StaticResource StateNeutralBrush}"
+                                 Visibility="{x:Bind ViewModel.IdleDotVisibility, Mode=OneWay}" />
+                        <ProgressRing Width="12"
+                                      Height="12"
+                                      MinWidth="12"
+                                      MinHeight="12"
+                                      VerticalAlignment="Center"
+                                      IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                                      Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <!-- Held to the 16 DIP line of the caption beside it, so this row is no taller than
+                             the protocol line was. -->
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   LineHeight="16"
+                                   LineStackingStrategy="BlockLineHeight"
+                                   Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <!-- Routing mode -->
+            <Grid Grid.Row="2"
+                  ColumnDefinitions="*,*"
+                  ColumnSpacing="8">
+                <ToggleButton x:Uid="TrayPanel_RoutingSmart"
+                              AutomationProperties.AutomationId="TrayPanelSmartRoutingButton"
+                              HorizontalAlignment="Stretch"
+                              Content="智能分流"
+                              IsEnabled="{x:Bind ViewModel.CanChangeRouting, Mode=OneWay}"
+                              IsChecked="{x:Bind ViewModel.IsSmartRouting, Mode=OneWay}"
+                              Command="{x:Bind ViewModel.SelectRoutingCommand}"
+                              CommandParameter="smart" />
+                <ToggleButton x:Uid="TrayPanel_RoutingGlobal"
+                              AutomationProperties.AutomationId="TrayPanelGlobalRoutingButton"
+                              Grid.Column="1"
+                              HorizontalAlignment="Stretch"
+                              Content="全局路由"
+                              IsEnabled="{x:Bind ViewModel.CanChangeRouting, Mode=OneWay}"
+                              IsChecked="{x:Bind ViewModel.IsGlobalRouting, Mode=OneWay}"
+                              Command="{x:Bind ViewModel.SelectRoutingCommand}"
+                              CommandParameter="global" />
+            </Grid>
+
+            <!-- Proxy switches, side by side. Each ToggleSwitch cancels the template's fixed 12px
+                 trailing spacer so the pills align flush with their column edges, keeping "System
+                 Proxy" roomy in English. -->
+            <Grid Grid.Row="3"
+                  ColumnDefinitions="*,*"
+                  ColumnSpacing="16">
+                <Grid ColumnDefinitions="*,Auto"
+                      ColumnSpacing="8">
+                    <TextBlock x:Name="SystemProxyLabel"
+                               x:Uid="TrayPanel_SystemProxyLabel"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Text="系统代理" />
+                    <ToggleSwitch Grid.Column="1"
+                                  AutomationProperties.AutomationId="TrayPanelSystemProxySwitch"
+                                  AutomationProperties.LabeledBy="{x:Bind SystemProxyLabel, Mode=OneTime}"
+                                  MinWidth="0"
+                                  Margin="0,0,-12,0"
+                                  VerticalAlignment="Center"
+                                  OnContent=""
+                                  OffContent=""
+                                  IsEnabled="{x:Bind ViewModel.CanToggleSystemProxy, Mode=OneWay}"
+                                  IsOn="{x:Bind ViewModel.IsSystemProxyOn, Mode=TwoWay}" />
+                </Grid>
+
+                <Grid Grid.Column="1"
+                      ColumnDefinitions="*,Auto"
+                      ColumnSpacing="8">
+                    <TextBlock x:Name="TunLabel"
+                               x:Uid="TrayPanel_TunLabel"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Text="TUN" />
+                    <ToggleSwitch Grid.Column="1"
+                                  AutomationProperties.AutomationId="TrayPanelTunSwitch"
+                                  AutomationProperties.LabeledBy="{x:Bind TunLabel, Mode=OneTime}"
+                                  MinWidth="0"
+                                  Margin="0,0,-12,0"
+                                  VerticalAlignment="Center"
+                                  OnContent=""
+                                  OffContent=""
+                                  IsEnabled="{x:Bind ViewModel.CanToggleTun, Mode=OneWay}"
+                                  IsOn="{x:Bind ViewModel.IsTunOn, Mode=TwoWay}" />
+                </Grid>
+            </Grid>
         </Grid>
 
-        <!-- The node's name across the whole width, so a long one is cut at the panel's edge and
-             not wherever the state text happens to begin. Underneath: its protocol in the
-             protocol's colour, with the state level with it on the right. -->
-        <Grid Grid.Row="1"
-              ColumnDefinitions="*,Auto"
-              RowDefinitions="Auto,Auto"
-              ColumnSpacing="16"
-              RowSpacing="2">
-            <TextBlock Grid.ColumnSpan="2"
-                       Style="{StaticResource BodyStrongTextBlockStyle}"
-                       TextTrimming="CharacterEllipsis"
-                       Text="{x:Bind ViewModel.ServerName, Mode=OneWay}" />
+        <!-- The node list, in place of the overview. Built only while open, so a panel opened for
+             its switches never creates it. Laid out after the Windows Wi-Fi flyout: a 48 DIP header
+             with the back glyph centred 24 in from the corner and the title from 50, then the rows
+             running nearly edge to edge. In a list long enough to search, typing anywhere in it
+             starts the search. -->
+        <Grid x:Name="NodePickerPanel"
+              x:Load="{x:Bind ViewModel.IsNodePickerOpen, Mode=OneWay}"
+              Padding="0,8"
+              RowDefinitions="Auto,*"
+              RowSpacing="8"
+              CharacterReceived="OnPickerCharacterReceived">
 
-            <Grid Grid.Row="1"
-                  VerticalAlignment="Center">
-                <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                           FontWeight="SemiBold"
-                           Foreground="{x:Bind ViewModel.Protocol, Mode=OneWay, Converter={StaticResource ProtocolToBrushConverter}}"
-                           Text="{x:Bind ViewModel.ProtocolText, Mode=OneWay}"
-                           Visibility="{x:Bind ViewModel.ProtocolVisibility, Mode=OneWay}" />
-                <TextBlock x:Uid="TrayPanel_NodeLabel"
-                           Style="{StaticResource CaptionTextBlockStyle}"
+            <!-- Back on the left. On the right, for a list long enough to scroll, a search button
+                 whose glyph sits 24 in from that edge as the back glyph does from its own. The search
+                 box opens over the title and the button, so the header keeps its height and the list
+                 below never moves; its right edge lines up with the rows' text. -->
+            <Grid Margin="8,0"
+                  ColumnDefinitions="Auto,*,Auto"
+                  ColumnSpacing="10">
+                <Button x:Name="BackButton"
+                        AutomationProperties.AutomationId="TrayPanelBackButton"
+                        Style="{StaticResource TrayIconButtonStyle}"
+                        Width="32"
+                        Height="32"
+                        Command="{x:Bind ViewModel.CloseNodePickerCommand}">
+                    <FontIcon Glyph="&#xE72B;"
+                              FontSize="12" />
+                </Button>
+                <TextBlock x:Name="PickerTitle"
+                           x:Uid="TrayPanel_PickerTitle"
+                           Grid.Column="1"
+                           VerticalAlignment="Center"
+                           Text="选择节点"
+                           Visibility="{x:Bind ViewModel.IsNodeSearchOpen, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                <TextBox x:Name="NodeSearchBox"
+                         Grid.Column="1"
+                         Grid.ColumnSpan="2"
+                         Margin="0,0,8,0"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AutomationId="TrayPanelNodeSearchBox"
+                         Text="{x:Bind ViewModel.NodeSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Visibility="{x:Bind ViewModel.IsNodeSearchOpen, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                         KeyDown="OnNodeSearchKeyDown"
+                         LostFocus="OnNodeSearchLostFocus" />
+                <Button x:Name="SearchButton"
+                        Grid.Column="2"
+                        AutomationProperties.AutomationId="TrayPanelSearchButton"
+                        Style="{StaticResource TrayIconButtonStyle}"
+                        Width="32"
+                        Height="32"
+                        Command="{x:Bind ViewModel.OpenNodeSearchCommand}"
+                        Visibility="{x:Bind ViewModel.SearchButtonVisibility, Mode=OneWay}">
+                    <FontIcon Glyph="&#xE721;"
+                              FontSize="14" />
+                </Button>
+            </Grid>
+
+            <Grid x:Name="NodeListArea" Grid.Row="1">
+                <!-- The full width of the panel: an item draws its fill 4 inside its edges, as the
+                     Wi-Fi flyout's rows sit 4 inside its edges, and the rows' padding puts the text 16
+                     in, level with the search box. The node the overview shows is the selection, drawn
+                     the list's own way with the accent pill; arrow keys move focus but not the
+                     selection, so the pill stays on that node until one is picked. -->
+                <ListView x:Name="NodeList"
+                          AutomationProperties.AutomationId="TrayPanelNodeList"
+                          MaxHeight="{x:Bind views:TrayPanelControl.NodeListHeight(ViewModel.PickerVisibleRows), Mode=OneWay}"
+                          SelectionMode="Single"
+                          SingleSelectionFollowsFocus="False"
+                          IsItemClickEnabled="True"
+                          ItemsSource="{x:Bind ViewModel.PickerItems, Mode=OneWay}"
+                          SelectedItem="{x:Bind ViewModel.PickerSelectedItem, Mode=OneWay}"
+                          ItemClick="OnNodeItemClick"
+                          ContainerContentChanging="OnNodeContainerContentChanging">
+                    <ListView.Resources>
+                        <!-- Unavailable rows stay readable enough to say why. -->
+                        <x:Double x:Key="ListViewItemDisabledThemeOpacity">0.45</x:Double>
+                    </ListView.Resources>
+                    <!-- The view switch is the one motion; rows don't add their own entrance, and
+                         filtering redraws at once. -->
+                    <ListView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ListView.ItemContainerTransitions>
+                    <!-- Fixed height: NodeListHeight multiplies it out to size the list. -->
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem"
+                               BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="Height" Value="56" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Padding" Value="16,0" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TrayNodeItem">
+                            <Grid ColumnDefinitions="*,Auto"
+                                  RowDefinitions="Auto,Auto"
+                                  ColumnSpacing="12"
+                                  RowSpacing="2">
+                                <!-- Type as in the main window's server list: the name 16 SemiBold, the
+                                     protocol 13 and the latency 13.5, both SemiBold. The name runs across
+                                     both columns so the latency below doesn't narrow it; left-aligned, so
+                                     the star follows a short name and a long one is cut before it. -->
+                                <Grid Grid.ColumnSpan="2"
+                                      Margin="{x:Bind NameMargin, Mode=OneTime}"
+                                      HorizontalAlignment="Left"
+                                      ColumnDefinitions="*,Auto"
+                                      ColumnSpacing="4">
+                                    <TextBlock FontSize="16"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"
+                                               Text="{x:Bind Name, Mode=OneTime}" />
+                                    <FontIcon Grid.Column="1"
+                                              VerticalAlignment="Center"
+                                              FontSize="14"
+                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                              Glyph="&#xE735;"
+                                              Visibility="{x:Bind FavoriteVisibility, Mode=OneTime}" />
+                                </Grid>
+                                <Ellipse Grid.Column="1"
+                                         Width="8"
+                                         Height="8"
+                                         VerticalAlignment="Center"
+                                         Fill="{StaticResource StateSuccessBrush}"
+                                         Visibility="{x:Bind RunningVisibility, Mode=OneTime}" />
+
+                                <TextBlock Grid.Row="1"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{x:Bind Protocol, Mode=OneTime, Converter={StaticResource ProtocolToBrushConverter}}"
+                                           Text="{x:Bind ProtocolText, Mode=OneTime}" />
+                                <TextBlock Grid.Row="1"
+                                           Grid.Column="1"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{x:Bind views:ServerListControl.LatencyForeground(LatencyMs), Mode=OneWay}"
+                                           Text="{x:Bind LatencyText, Mode=OneWay}"
+                                           Visibility="{x:Bind LatencyVisibility, Mode=OneWay}" />
+                                <TextBlock Grid.Row="1"
+                                           Grid.Column="1"
+                                           FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="{x:Bind vm:TrayNodeItem.UnavailableText, Mode=OneTime}"
+                                           Visibility="{x:Bind UnavailableVisibility, Mode=OneTime}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <TextBlock x:Uid="TrayPanel_NoMatchingNodes"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="节点"
-                           Visibility="{x:Bind ViewModel.NodeLabelVisibility, Mode=OneWay}" />
-            </Grid>
-
-            <StackPanel Grid.Row="1"
-                        Grid.Column="1"
-                        VerticalAlignment="Center"
-                        Orientation="Horizontal"
-                        Spacing="6">
-                <Ellipse Width="8"
-                         Height="8"
-                         VerticalAlignment="Center"
-                         Fill="{StaticResource StateSuccessBrush}"
-                         Visibility="{x:Bind ViewModel.ConnectedDotVisibility, Mode=OneWay}" />
-                <Ellipse Width="8"
-                         Height="8"
-                         VerticalAlignment="Center"
-                         Fill="{StaticResource StateNeutralBrush}"
-                         Visibility="{x:Bind ViewModel.IdleDotVisibility, Mode=OneWay}" />
-                <ProgressRing Width="12"
-                              Height="12"
-                              MinWidth="12"
-                              MinHeight="12"
-                              VerticalAlignment="Center"
-                              IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
-                              Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                <!-- Held to the 16 DIP line of the caption beside it, so this row is no taller than
-                     the protocol line was. -->
-                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
-                           VerticalAlignment="Center"
-                           LineHeight="16"
-                           LineStackingStrategy="BlockLineHeight"
-                           Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
-            </StackPanel>
-        </Grid>
-
-        <!-- Routing mode -->
-        <Grid Grid.Row="2"
-              ColumnDefinitions="*,*"
-              ColumnSpacing="8">
-            <ToggleButton x:Uid="TrayPanel_RoutingSmart"
-                          AutomationProperties.AutomationId="TrayPanelSmartRoutingButton"
-                          HorizontalAlignment="Stretch"
-                          Content="智能分流"
-                          IsEnabled="{x:Bind ViewModel.CanChangeRouting, Mode=OneWay}"
-                          IsChecked="{x:Bind ViewModel.IsSmartRouting, Mode=OneWay}"
-                          Command="{x:Bind ViewModel.SelectRoutingCommand}"
-                          CommandParameter="smart" />
-            <ToggleButton x:Uid="TrayPanel_RoutingGlobal"
-                          AutomationProperties.AutomationId="TrayPanelGlobalRoutingButton"
-                          Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          Content="全局路由"
-                          IsEnabled="{x:Bind ViewModel.CanChangeRouting, Mode=OneWay}"
-                          IsChecked="{x:Bind ViewModel.IsGlobalRouting, Mode=OneWay}"
-                          Command="{x:Bind ViewModel.SelectRoutingCommand}"
-                          CommandParameter="global" />
-        </Grid>
-
-        <!-- Proxy switches, side by side. Each ToggleSwitch cancels the template's fixed 12px
-             trailing spacer so the pills align flush with their column edges, keeping "System
-             Proxy" roomy in English. -->
-        <Grid Grid.Row="3"
-              ColumnDefinitions="*,*"
-              ColumnSpacing="16">
-            <Grid ColumnDefinitions="*,Auto"
-                  ColumnSpacing="8">
-                <TextBlock x:Name="SystemProxyLabel"
-                           x:Uid="TrayPanel_SystemProxyLabel"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           Text="系统代理" />
-                <ToggleSwitch Grid.Column="1"
-                              AutomationProperties.AutomationId="TrayPanelSystemProxySwitch"
-                              AutomationProperties.LabeledBy="{x:Bind SystemProxyLabel, Mode=OneTime}"
-                              MinWidth="0"
-                              Margin="0,0,-12,0"
-                              VerticalAlignment="Center"
-                              OnContent=""
-                              OffContent=""
-                              IsEnabled="{x:Bind ViewModel.CanToggleSystemProxy, Mode=OneWay}"
-                              IsOn="{x:Bind ViewModel.IsSystemProxyOn, Mode=TwoWay}" />
-            </Grid>
-
-            <Grid Grid.Column="1"
-                  ColumnDefinitions="*,Auto"
-                  ColumnSpacing="8">
-                <TextBlock x:Name="TunLabel"
-                           x:Uid="TrayPanel_TunLabel"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           Text="TUN" />
-                <ToggleSwitch Grid.Column="1"
-                              AutomationProperties.AutomationId="TrayPanelTunSwitch"
-                              AutomationProperties.LabeledBy="{x:Bind TunLabel, Mode=OneTime}"
-                              MinWidth="0"
-                              Margin="0,0,-12,0"
-                              VerticalAlignment="Center"
-                              OnContent=""
-                              OffContent=""
-                              IsEnabled="{x:Bind ViewModel.CanToggleTun, Mode=OneWay}"
-                              IsOn="{x:Bind ViewModel.IsTunOn, Mode=TwoWay}" />
+                           Text="没有匹配的节点"
+                           Visibility="{x:Bind ViewModel.EmptyPickerVisibility, Mode=OneWay}" />
             </Grid>
         </Grid>
     </Grid>

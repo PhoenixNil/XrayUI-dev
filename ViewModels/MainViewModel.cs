@@ -47,6 +47,10 @@ namespace XrayUI.ViewModels
 
         public string ActiveServerName => DisplayedServer?.Name ?? L.Main_NoSelection;
 
+        /// <summary>The taskbar's recent connections, most recent first; the tray panel's node
+        /// list leads with them.</summary>
+        public IReadOnlyList<string> RecentServerIds => _jumpList.RecentServerIds;
+
         // Tray icon tooltip. Uses (IsRunning || IsReapplying) so it stays in the "running"
         // form across a node switch — IsReapplying brackets the stop→start gap (the same
         // masking StatusText relies on), so the tray text never flickers to "idle" mid-switch.

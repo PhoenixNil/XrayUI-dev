@@ -7,7 +7,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Foundation;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.UI.ViewManagement;
@@ -45,6 +44,10 @@ namespace XrayUI.Views
         private bool _activatedSinceShow;
         // Just below the display's bottom edge, where the panel waits off-screen.
         private int _parkedY;
+        // Measured once per show, then reused when the panel switches view: the window's frame
+        // (outer size minus client size), and the invisible part of it below the visible bottom edge.
+        private SizeInt32 _frameSize;
+        private int _bottomFrame;
         // The running slide's per-frame step; see StartSlide.
         private EventHandler<object>? _slideFrame;
 
@@ -108,6 +111,7 @@ namespace XrayUI.Views
             var panel = new TrayPanelControl(viewModel);
             panel.SetAppIcons(_idleIcon, _runningIcon);
             panel.Loaded += OnPanelLoaded;
+            panel.ResizeRequested += OnPanelResizeRequested;
             WindowRoot.Children.Add(panel);
 
             IsOpen = true;
@@ -141,28 +145,65 @@ namespace XrayUI.Views
             panel.Loaded -= OnPanelLoaded;
             if (!IsOpen || !ReferenceEquals(panel.ViewModel, _viewModel)) return;
 
-            // Unconstrained, so the panel reports its natural size rather than the window's.
-            panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var scale = WindowRoot.XamlRoot.RasterizationScale;
             LoadAppIcons(scale);
             // Not ResizeClient: it sizes for a caption this window doesn't have and leaves the
             // panel a caption's height too tall. The frame measured off the live window is exact.
             var outer = AppWindow.Size;
             var client = AppWindow.ClientSize;
-            AppWindow.Resize(new SizeInt32(
-                ToPixels(panel.DesiredSize.Width, scale) + outer.Width - client.Width,
-                ToPixels(panel.DesiredSize.Height, scale) + outer.Height - client.Height));
+            _frameSize = new SizeInt32(outer.Width - client.Width, outer.Height - client.Height);
+            AppWindow.Resize(WindowSizeFor(panel, scale));
 
             // The window rect includes an invisible resize frame; it is the visible edge that keeps
             // the margin from the work area.
             var (visibleRight, visibleBottom) = GetVisibleExtent();
             var work = DisplayArea.Primary.WorkArea;
             var margin = ToPixels(EdgeMarginDip, scale);
+            _bottomFrame = AppWindow.Size.Height - visibleBottom;
             AppWindow.Move(new PointInt32(work.X + work.Width - margin - visibleRight, _parkedY));
 
             var restingY = work.Y + work.Height - margin - visibleBottom;
             StartSlide(restingY, SlideInMs, decelerates: true, OnShowCompleted);
             panel.FocusFirstControl();
+        }
+
+        // Refit after a view switch or a change in the node count. Grow or shrink at the top
+        // so the bottom edge stays where it rests.
+        private void OnPanelResizeRequested(object? sender, EventArgs e)
+        {
+            if (!IsOpen || sender is not TrayPanelControl panel || !ReferenceEquals(panel.ViewModel, _viewModel)) return;
+
+            // A switch while the panel is still sliding in lands it where the slide was heading.
+            if (_slideFrame is not null)
+            {
+                StopSlide();
+                OnShowCompleted();
+            }
+
+            var scale = WindowRoot.XamlRoot.RasterizationScale;
+            var size = WindowSizeFor(panel, scale);
+            // The visible bottom edge keeps its margin above the work area's bottom. On a short
+            // display the picker gives its scrollable list the height below the header: no taller
+            // than the work area with a margin at either end.
+            var work = DisplayArea.Primary.WorkArea;
+            var margin = ToPixels(EdgeMarginDip, scale);
+            size.Height = Math.Min(size.Height, work.Height - 2 * margin + _frameSize.Height);
+
+            // One call, so the top edge and the height change in the same frame: moving and then
+            // resizing would show the panel a frame out of place, or reaching under the taskbar.
+            AppWindow.MoveAndResize(new RectInt32(
+                AppWindow.Position.X,
+                work.Y + work.Height - margin + _bottomFrame - size.Height,
+                size.Width,
+                size.Height));
+        }
+
+        private SizeInt32 WindowSizeFor(TrayPanelControl panel, double scale)
+        {
+            var size = panel.MeasureForWindow();
+            return new SizeInt32(
+                ToPixels(size.Width, scale) + _frameSize.Width,
+                ToPixels(size.Height, scale) + _frameSize.Height);
         }
 
         private void OnShowCompleted()
@@ -201,6 +242,10 @@ namespace XrayUI.Views
             _viewModel = null;
         }
 
+        // The panel on show, if any; ShowPanel adds it as the root's only child.
+        private TrayPanelControl? CurrentPanel =>
+            WindowRoot.Children.Count > 0 ? WindowRoot.Children[0] as TrayPanelControl : null;
+
         // ── App icon ──────────────────────────────────────────────────────────
 
         // Once per window, on the first show: the frame to decode depends on the DPI, which is
@@ -217,8 +262,7 @@ namespace XrayUI.Views
             _idleIcon = await idle;
             _runningIcon = await running;
 
-            if (WindowRoot.Children.Count > 0 && WindowRoot.Children[0] is TrayPanelControl panel)
-                panel.SetAppIcons(_idleIcon, _runningIcon);
+            CurrentPanel?.SetAppIcons(_idleIcon, _runningIcon);
         }
 
         // XAML decodes an .ico through its first frame, which in both tray icons is 16×16 and
@@ -287,6 +331,9 @@ namespace XrayUI.Views
         private void OnEscapeInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             args.Handled = true;
+            // Out of the search, then out of the node list; only from the overview does Esc close
+            // the panel.
+            if (CurrentPanel?.HandleEscape() == true) return;
             HidePanel();
         }
 

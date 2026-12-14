@@ -1,17 +1,29 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
+using Windows.System;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 using XrayUI.Helpers;
+using XrayUI.Models;
 
 namespace XrayUI.Views
 {
     public sealed partial class TrayPanelControl
     {
+        // A node list row; the list's ItemContainerStyle sets the same height.
+        private const double NodeRowHeight = 56;
+
+        // The view coming in fades in and slides the last few pixels into place from the side it
+        // comes from: the node list from the right, the overview back from the left.
+        private const float ViewEntranceOffset = 12f;
+
         // The connection glyph on its 24-unit grid, one point for each corner of the square.
         // The triangle's tip counts twice, so the morph opens it into the square's right edge
         // and the shape stays symmetric top to bottom the whole way. The square sits inset by half
@@ -30,6 +42,7 @@ namespace XrayUI.Views
         private bool _glyphShowsConnected;
         private Storyboard? _glyphMorph;
         private long _enabledToken;
+        private readonly Dictionary<SelectorItem, TrayNodeItem> _realizedNodes = new();
 
         public TrayPanelViewModel ViewModel { get; }
 
@@ -48,7 +61,11 @@ namespace XrayUI.Views
             Unloaded += OnUnloaded;
             SetLabel(OpenMainButton, L.TrayPanel_OpenMain);
             SetLabel(ExitButton, L.Tray_Exit);
+            SetLabel(NodeButton, L.TrayPanel_SwitchNode);
         }
+
+        /// <summary>The view switched or the open list needs a different number of rows.</summary>
+        public event EventHandler? ResizeRequested;
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
@@ -66,6 +83,7 @@ namespace XrayUI.Views
         {
             if (!_isLoaded) return;
             _isLoaded = false;
+            ReleaseNodeContainers();
             ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             ActualThemeChanged -= OnActualThemeChanged;
             ConnectionButton.UnregisterPropertyChangedCallback(IsEnabledProperty, _enabledToken);
@@ -76,9 +94,182 @@ namespace XrayUI.Views
 
         private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(TrayPanelViewModel.IsConnected)) return;
-            UpdateConnectionAppearance();
-            MorphConnectionGlyph();
+            switch (e.PropertyName)
+            {
+                case nameof(TrayPanelViewModel.IsConnected):
+                    UpdateConnectionAppearance();
+                    MorphConnectionGlyph();
+                    break;
+                case nameof(TrayPanelViewModel.IsNodePickerOpen):
+                    OnViewSwitched();
+                    break;
+                case nameof(TrayPanelViewModel.PickerVisibleRows) when ViewModel.IsNodePickerOpen:
+                    ResizeRequested?.Invoke(this, EventArgs.Empty);
+                    break;
+                // However it opened (the button, or typing at the list), the search takes the keys.
+                case nameof(TrayPanelViewModel.IsNodeSearchOpen) when ViewModel.IsNodeSearchOpen:
+                    FocusSearchBox();
+                    break;
+            }
+        }
+
+        // ── Node list ─────────────────────────────────────────────────────────
+
+        public static double NodeListHeight(double rows) => rows * NodeRowHeight;
+
+        internal Size MeasureForWindow()
+        {
+            Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (!ViewModel.IsNodePickerOpen) return DesiredSize;
+
+            // Reserve all rows even if the current query matches none. Keep MaxHeight on the
+            // list so it can still scroll in a window constrained by a short work area.
+            return new Size(DesiredSize.Width,
+                DesiredSize.Height - NodeListArea.DesiredSize.Height + NodeList.MaxHeight);
+        }
+
+        /// <summary>Esc steps back one level at a time: out of the search, then out of the node
+        /// list; only from the overview does it close the panel.</summary>
+        public bool HandleEscape()
+        {
+            if (ViewModel.IsNodeSearchOpen)
+            {
+                ViewModel.CloseNodeSearch();
+                FocusNodeList();
+                return true;
+            }
+            if (!ViewModel.IsNodePickerOpen) return false;
+            ViewModel.CloseNodePickerCommand.Execute(null);
+            return true;
+        }
+
+        // The bindings have already swapped the views by the time this runs: x:Bind subscribed to
+        // the view model before OnLoaded did, so its handler has applied IsNodePickerOpen to both
+        // views (the overview's Visibility and the list's x:Load) before this one runs. So the
+        // window can measure the new view and refit in the same tick.
+        private void OnViewSwitched()
+        {
+            var pickerOpen = ViewModel.IsNodePickerOpen;
+            if (pickerOpen)
+            {
+                // Built fresh by x:Load on every opening.
+                var searchLabel = L.TrayPanel_SearchNodes;
+                SetLabel(BackButton, L.TrayPanel_Back);
+                SetLabel(SearchButton, searchLabel);
+                NodeSearchBox.PlaceholderText = searchLabel;
+                AutomationProperties.SetName(NodeSearchBox, searchLabel);
+                AutomationProperties.SetLabeledBy(NodeList, PickerTitle);
+            }
+            else
+            {
+                ReleaseNodeContainers();
+            }
+
+            ResizeRequested?.Invoke(this, EventArgs.Empty);
+            if (_uiSettings.AnimationsEnabled)
+            {
+                WindowModeTransition.SlideIn(pickerOpen ? NodePickerPanel : OverviewPanel,
+                    pickerOpen ? ViewEntranceOffset : -ViewEntranceOffset);
+            }
+
+            // The control that had focus has just been collapsed or unloaded, which would leave Esc
+            // and Tab with nowhere to start. Programmatic: a focus rectangle only after keyboard input.
+            if (pickerOpen)
+                FocusNodeList();
+            else
+                NodeButton.Focus(FocusState.Programmatic);
+        }
+
+        // On the list, the selected row takes focus; typing from there starts a search.
+        private void FocusNodeList()
+        {
+            if (NodeList?.Focus(FocusState.Programmatic) != true)
+                BackButton?.Focus(FocusState.Programmatic);
+        }
+
+        // After a first character typed at the list, the caret goes after it, not over it.
+        private void FocusSearchBox()
+        {
+            if (NodeSearchBox is null) return;
+            NodeSearchBox.Focus(FocusState.Programmatic);
+            NodeSearchBox.Select(NodeSearchBox.Text.Length, 0);
+        }
+
+        // Typing at the list, or at either header button, goes into the search: it opens with what
+        // was typed, or, already open with a query, carries on from it. Space and Enter stay the
+        // list's own keys, and the search box takes its own keys directly.
+        private void OnPickerCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs args)
+        {
+            var c = args.Character;
+            if (char.IsControl(c) || char.IsWhiteSpace(c) || char.IsSurrogate(c)) return;
+            if (NodeSearchBox.FocusState != FocusState.Unfocused) return;
+            var wasOpen = ViewModel.IsNodeSearchOpen;
+            if (!ViewModel.StartNodeSearch(c.ToString())) return;
+
+            // Opening the box already focuses it via IsNodeSearchOpen.
+            if (wasOpen) FocusSearchBox();
+            args.Handled = true;
+        }
+
+        // Left empty, the search folds back into the title. With text in it, it stays open to show
+        // what the list is filtered by.
+        private void OnNodeSearchLostFocus(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel.NodeSearchQuery.Length == 0)
+                ViewModel.CloseNodeSearch();
+        }
+
+        // Picking a node unloads the list, so wait until the list has finished raising the click.
+        private void OnNodeItemClick(object sender, ItemClickEventArgs e)
+        {
+            if (e.ClickedItem is TrayNodeItem item)
+                DispatcherQueue.TryEnqueue(() => ViewModel.SelectNode(item));
+        }
+
+        private void OnNodeSearchKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            DispatcherQueue.TryEnqueue(ViewModel.SelectFirstMatch);
+        }
+
+        // A row that can't be picked is disabled outright: no hover, no click, skipped by the
+        // keyboard. And every row gets a name for Narrator, which would otherwise read the type.
+        private void OnNodeContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+        {
+            var container = args.ItemContainer;
+            if (_realizedNodes.Remove(container, out var previous))
+                previous.Server.PropertyChanged -= OnNodeLatencyChanged;
+
+            if (args.InRecycleQueue || args.Item is not TrayNodeItem item) return;
+            container.IsEnabled = item.CanRun;
+            AutomationProperties.SetName(container, item.AccessibleName);
+            if (!item.CanRun) return;
+
+            _realizedNodes.Add(container, item);
+            item.Server.PropertyChanged += OnNodeLatencyChanged;
+        }
+
+        // A sweep can touch thousands of nodes. Only realized containers need notifications;
+        // a row scrolled into view reads the latest value when its template binds.
+        private void OnNodeLatencyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(ServerEntry.LatencyMs)) return;
+            foreach (var (container, item) in _realizedNodes)
+            {
+                if (!ReferenceEquals(item.Server, sender)) continue;
+                item.NotifyLatencyChanged();
+                AutomationProperties.SetName(container, item.AccessibleName);
+                break;
+            }
+        }
+
+        // Unloading the list via x:Load need not recycle each container individually.
+        private void ReleaseNodeContainers()
+        {
+            foreach (var item in _realizedNodes.Values)
+                item.Server.PropertyChanged -= OnNodeLatencyChanged;
+            _realizedNodes.Clear();
         }
 
         private void UpdateConnectionAppearance()
