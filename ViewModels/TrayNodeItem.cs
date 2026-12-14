@@ -8,23 +8,14 @@ namespace XrayUI.ViewModels
     /// One row of the tray panel's node list. Latency can change during a sweep, so read it
     /// from the server even when a row is first realized after the result arrived.
     /// </summary>
-    public sealed partial class TrayNodeItem : ObservableObject
+    public sealed partial class TrayNodeItem(ServerEntry server, bool isRunning, bool canRun) : ObservableObject
     {
-        private readonly bool _isRunning;
-
         /// <summary>Shown in place of the latency on a row that can't be picked. Cached: the item
         /// template reads it on every row realization.</summary>
         public static string UnavailableText { get; } = L.TrayPanel_NodeUnavailable;
 
-        public TrayNodeItem(ServerEntry server, bool isRunning, bool canRun)
-        {
-            Server = server;
-            _isRunning = isRunning;
-            CanRun = canRun;
-        }
-
         /// <summary>The entry this row stands for, to act on when it is picked.</summary>
-        public ServerEntry Server { get; }
+        public ServerEntry Server { get; } = server;
 
         public string Name => Server.Name;
 
@@ -38,15 +29,15 @@ namespace XrayUI.ViewModels
         public string LatencyText => Server.LatencyText;
 
         /// <summary>False for a chain whose hops no longer resolve: listed, but not pickable.</summary>
-        public bool CanRun { get; }
+        public bool CanRun { get; } = canRun;
 
         public Visibility FavoriteVisibility => Server.IsFavorite ? Visibility.Visible : Visibility.Collapsed;
 
         /// <summary>The node carrying the live connection.</summary>
-        public Visibility RunningVisibility => _isRunning ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility RunningVisibility => isRunning ? Visibility.Visible : Visibility.Collapsed;
 
         // Leave room for the 8 DIP connection dot and its 12 DIP gap.
-        public Thickness NameMargin => _isRunning ? new Thickness(0, 0, 20, 0) : default;
+        public Thickness NameMargin => isRunning ? new Thickness(0, 0, 20, 0) : default;
 
         public Visibility LatencyVisibility => CanRun && Server.HasLatency ? Visibility.Visible : Visibility.Collapsed;
 
@@ -58,10 +49,10 @@ namespace XrayUI.ViewModels
         {
             get
             {
-                var parts = new List<string> { Name, ProtocolText };
+                List<string> parts = [with(capacity: 4), Name, ProtocolText];
                 if (!CanRun) parts.Add(UnavailableText);
                 else if (Server.HasLatency) parts.Add(LatencyText);
-                if (_isRunning) parts.Add(L.TrayPanel_Connected);
+                if (isRunning) parts.Add(L.TrayPanel_Connected);
                 return string.Join(", ", parts);
             }
         }

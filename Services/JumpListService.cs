@@ -14,7 +14,7 @@ namespace XrayUI.Services;
 /// <summary>Serializes history writes and Shell commits. Shell failures never affect the connection.</summary>
 public sealed class JumpListService
 {
-    private static readonly IReadOnlySet<string> NoRemovals = new HashSet<string>();
+    private static readonly HashSet<string> NoRemovals = [];
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     // Replaced whole, never mutated in place, so RecentServerIds can hand the current list to

@@ -9,14 +9,13 @@ using XrayUI.Services;
 
 namespace XrayUI.ViewModels
 {
-    public partial class CustomRulesViewModel : ObservableObject
+    public partial class CustomRulesViewModel(
+        SettingsService settings,
+        XrayService xray,
+        IDialogService dialogs,
+        Func<Task>? reapplyRouting) : ObservableObject
     {
-        private readonly SettingsService _settings;
-        private readonly XrayService _xray;
-        private readonly IDialogService _dialogs;
-        private readonly Func<Task>? _reapplyRouting;
-
-        public ObservableCollection<CustomRoutingRule> Rules { get; } = new();
+        public ObservableCollection<CustomRoutingRule> Rules { get; } = [];
 
         /// <summary>True, iff current RoutingMode is "smart". UI shows a banner when false.</summary>
         [ObservableProperty]
@@ -50,26 +49,14 @@ namespace XrayUI.ViewModels
         /// </summary>
         public Func<XamlRoot?>? GetXamlRoot { get; set; }
 
-        public CustomRulesViewModel(
-            SettingsService settings,
-            XrayService xray,
-            IDialogService dialogs,
-            Func<Task>? reapplyRouting)
-        {
-            _settings       = settings;
-            _xray           = xray;
-            _dialogs        = dialogs;
-            _reapplyRouting = reapplyRouting;
-        }
-
         public async Task LoadAsync()
         {
-            var s = await _settings.LoadSettingsAsync();
+            var s = await settings.LoadSettingsAsync();
 
             Rules.Clear();
-            if (s.CustomRules != null)
+            if (s.CustomRules is { } rules)
             {
-                foreach (var r in s.CustomRules)
+                foreach (var r in rules)
                     Rules.Add(r.Clone());   // deep copy so UI edits don't mutate persisted list
             }
 
@@ -83,7 +70,7 @@ namespace XrayUI.ViewModels
         /// </summary>
         public async Task ReloadFromDiskAsync()
         {
-            _settings.InvalidateCache();
+            settings.InvalidateCache();
             await LoadAsync();
         }
 
@@ -114,21 +101,21 @@ namespace XrayUI.ViewModels
             // The user may have edited settings.json externally via Advanced Edit while this
             // window was open. Reload so we only overwrite CustomRules; AdvancedRouting
             // and unrelated fields stay as they are on disk.
-            var s = await _settings.ReloadAsync();
+            var s = await settings.ReloadAsync();
             s.CustomRules = Rules.Count == 0
                 ? null
                 : Rules.Select(r => r.Clone()).ToList();
 
             try
             {
-                if (!await _settings.SaveSettingsAsync(s))
+                if (!await settings.SaveSettingsAsync(s))
                 {
                     // Refused rather than thrown: settings.json did not parse, so the reload
                     // above built on defaults and everything not re-stated here would be lost
                     // if it were written back. Stop before reapplying routing — running rules
                     // the disk does not have is the silent half of this failure — and leave the
                     // window open, so the edits are still there when the file is repaired.
-                    await _dialogs.ShowErrorAsync(
+                    await dialogs.ShowErrorAsync(
                         L.Settings_InvalidTitle,
                         L.Settings_InvalidMsg,
                         GetXamlRoot?.Invoke());
@@ -141,11 +128,11 @@ namespace XrayUI.ViewModels
             }
 
             // Rebuild xray config + restart when running in smart mode.
-            if (_reapplyRouting != null && _xray.IsRunning && s.RoutingMode == "smart")
+            if (reapplyRouting != null && xray.IsRunning && s.RoutingMode == "smart")
             {
                 try
                 {
-                    await _reapplyRouting();
+                    await reapplyRouting();
                 }
                 catch (Exception ex)
                 {
@@ -171,16 +158,16 @@ namespace XrayUI.ViewModels
 
             try
             {
-                var s = await _settings.LoadSettingsAsync();
+                var s = await settings.LoadSettingsAsync();
                 if (s.AdvancedRouting is null)
                 {
                     s.AdvancedRouting = XrayConfigBuilder.BuildDefaultRoutingTemplate(s);
-                    await _settings.SaveSettingsAsync(s);
+                    await settings.SaveSettingsAsync(s);
                 }
             }
             catch (Exception ex)
             {
-                await _dialogs.ShowErrorAsync(
+                await dialogs.ShowErrorAsync(
                     L.CustomRules_PrepFailedTitle,
                     ex.Message,
                     xamlRoot);
@@ -189,12 +176,12 @@ namespace XrayUI.ViewModels
 
             try
             {
-                _settings.OpenInExternalEditor();
+                settings.OpenInExternalEditor();
                 AdvancedEditorOpened?.Invoke(this, EventArgs.Empty);
             }
             catch (Exception ex)
             {
-                await _dialogs.ShowErrorAsync(
+                await dialogs.ShowErrorAsync(
                     L.CustomRules_OpenEditorFailedTitle,
                     Loc.Format("CustomRules_OpenEditorFailedMsg", ex.Message),
                     xamlRoot);

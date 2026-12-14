@@ -12,15 +12,6 @@ namespace Microsoft.UI.Xaml.Controls
     public enum InfoBarSeverity { Informational, Success, Warning, Error }
 }
 
-namespace XrayUI.Models
-{
-    public sealed class AppSettings
-    {
-        public bool UseTunConfigProfile { get; set; }
-        public bool UseProxyConfigProfile { get; set; }
-    }
-}
-
 namespace XrayUI.Services
 {
     public sealed class SettingsService
@@ -38,6 +29,7 @@ namespace XrayUI.Services
         public Func<bool, string, Task> Write { get; set; } = (_, _) => Task.CompletedTask;
         public Task<string?> ReadAsync(bool tunSlot) => Read(tunSlot);
         public Task WriteAsync(bool tunSlot, string text) => Write(tunSlot, text);
+        public static string PathFor(bool tunSlot) => tunSlot ? "tun.json" : "proxy.json";
         public static void OpenFolder() { }
     }
 
@@ -52,13 +44,6 @@ namespace XrayUI.Services
         public Func<Task<bool>> Confirm { get; set; } = () => Task.FromResult(true);
         public Task<bool> ShowConfirmationAsync(string title, string message, bool isDanger = false, XamlRoot? xamlRoot = null) => Confirm();
         public Task ShowErrorAsync(string title, string message, XamlRoot? xamlRoot = null) => Task.CompletedTask;
-    }
-
-    public static class XrayConfigBuilder
-    {
-        public const string ProxyTemplate = """{"inbounds":[{"tag":"mixed-in","protocol":"socks","port":1080}]}""";
-        public const string TunTemplate = """{"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xray-tun"}}]}""";
-        public static string BuildProfileTemplate(Models.AppSettings settings, bool tunSlot) => tunSlot ? TunTemplate : ProxyTemplate;
     }
 }
 

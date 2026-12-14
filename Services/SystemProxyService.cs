@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace XrayUI.Services
@@ -13,7 +14,7 @@ namespace XrayUI.Services
         private const int INTERNET_OPTION_SETTINGS_CHANGED = 39;
         private const int INTERNET_OPTION_REFRESH          = 37;
 
-        private static readonly object _proxyLock = new();
+        private static readonly Lock _proxyLock = new();
         private static readonly SystemProxyOwnership _ownership = new();
 
         [DllImport("wininet.dll", SetLastError = true)]
@@ -62,7 +63,7 @@ namespace XrayUI.Services
                     if (!_ownership.HasProxy) return;
 
                     using var key = Registry.CurrentUser.OpenSubKey(RegPath, writable: true);
-                    if (key == null) return;
+                    if (key is null) return;
 
                     _ownership.ClearIfOwned(key.GetValue("ProxyServer") as string, () =>
                     {

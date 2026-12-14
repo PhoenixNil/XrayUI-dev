@@ -1,6 +1,5 @@
 ﻿using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -8,33 +7,22 @@ using XrayUI.Models;
 
 namespace XrayUI.Services
 {
-    public class PresetExportService
+    public class PresetExportService(SettingsService settings)
     {
-        private readonly SettingsService _settings;
-
-        public PresetExportService(SettingsService settings)
-        {
-            _settings = settings;
-        }
-
         public async Task<string> ExportAsync()
         {
             Directory.CreateDirectory(PresetPaths.Dir);
 
-            var servers = await _settings.LoadServersAsync().ConfigureAwait(false);
-            var settings = await _settings.LoadSettingsAsync().ConfigureAwait(false);
+            var servers = await settings.LoadServersAsync().ConfigureAwait(false);
+            var current = await settings.LoadSettingsAsync().ConfigureAwait(false);
 
             var preset = new PresetSettings
             {
-                Subscriptions = settings.Subscriptions is { Count: > 0 }
-                    ? settings.Subscriptions
-                        .Select(SubscriptionPresetEntry.FromSubscription)
-                        .ToList()
+                Subscriptions = current.Subscriptions is { Count: > 0 } subscriptions
+                    ? subscriptions.ConvertAll(SubscriptionPresetEntry.FromSubscription)
                     : null,
-                CustomRules = settings.CustomRules is { Count: > 0 }
-                    ? settings.CustomRules.ToList()
-                    : null,
-                AdvancedRouting = settings.AdvancedRouting?.DeepClone() as JsonObject,
+                CustomRules = current.CustomRules is { Count: > 0 } rules ? [.. rules] : null,
+                AdvancedRouting = current.AdvancedRouting?.DeepClone() as JsonObject,
             };
 
             var serversJson = JsonSerializer.Serialize(

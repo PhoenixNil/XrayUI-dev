@@ -13,12 +13,7 @@ namespace XrayUI.Services
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(host))
-            {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                };
-            }
+                return new() { Status = LatencyProbeStatus.Failed };
 
             using var ping = new Ping();
 
@@ -29,38 +24,22 @@ namespace XrayUI.Services
 
                 return reply.Status switch
                 {
-                    IPStatus.Success => new LatencyProbeResult
+                    IPStatus.Success => new()
                     {
                         Status = LatencyProbeStatus.Success,
                         Milliseconds = (int)Math.Round((double)reply.RoundtripTime)
                     },
-                    IPStatus.TimedOut => new LatencyProbeResult
-                    {
-                        Status = LatencyProbeStatus.Timeout
-                    },
-                    _ => new LatencyProbeResult
-                    {
-                        Status = LatencyProbeStatus.Failed
-                    }
+                    IPStatus.TimedOut => new() { Status = LatencyProbeStatus.Timeout },
+                    _ => new() { Status = LatencyProbeStatus.Failed },
                 };
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
-            catch (PingException)
-            {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                };
-            }
             catch (Exception)
             {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                };
+                return new() { Status = LatencyProbeStatus.Failed };
             }
         }
     }

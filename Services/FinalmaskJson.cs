@@ -17,28 +17,15 @@ namespace XrayUI.Services
             WriteIndented = false
         };
 
-        public static string NormalizeForStorage(string? value)
+        public static string NormalizeForStorage(string? value) =>
+            Normalize(value, AppJsonSerializerContext.WriteReadable);
+
+        public static string NormalizeForShare(string? value) => Normalize(value, CompactJson);
+
+        private static string Normalize(string? value, JsonSerializerOptions options)
         {
             value = value?.Trim();
-            if (string.IsNullOrEmpty(value))
-            {
-                return string.Empty;
-            }
-
-            var node = Parse(value);
-            return node?.ToJsonString(AppJsonSerializerContext.WriteReadable) ?? value;
-        }
-
-        public static string NormalizeForShare(string? value)
-        {
-            value = value?.Trim();
-            if (string.IsNullOrEmpty(value))
-            {
-                return string.Empty;
-            }
-
-            var node = Parse(value);
-            return node?.ToJsonString(CompactJson) ?? value;
+            return string.IsNullOrEmpty(value) ? string.Empty : Parse(value)?.ToJsonString(options) ?? value;
         }
 
         public static JsonNode? Parse(string? value)
@@ -53,11 +40,7 @@ namespace XrayUI.Services
             {
                 return JsonNode.Parse(value);
             }
-            catch (JsonException)
-            {
-                return null;
-            }
-            catch (ArgumentException)
+            catch (Exception ex) when (ex is JsonException or ArgumentException)
             {
                 return null;
             }
@@ -92,12 +75,8 @@ namespace XrayUI.Services
             if (!TryOpenRoot(finalmask, out var root))
                 return finalmask;
 
-            var udp = root["udp"] as JsonArray;
-            if (udp is null)
-            {
-                udp = [];
-                root["udp"] = udp;
-            }
+            if (root["udp"] is not JsonArray udp)
+                root["udp"] = udp = [];
 
             foreach (var item in udp)
             {
@@ -244,25 +223,19 @@ namespace XrayUI.Services
             if (Parse(finalmask) is not JsonObject root || root["udp"] is not JsonArray udp)
                 return (false, null, finalmask);
 
-            string? password = null;
             for (int i = 0; i < udp.Count; i++)
             {
-                if (udp[i] is JsonObject itemObject
-                    && string.Equals(AsText(itemObject["type"]), "salamander", StringComparison.OrdinalIgnoreCase))
-                {
-                    password = AsText((itemObject["settings"] as JsonObject)?["password"]) ?? string.Empty;
-                    udp.RemoveAt(i);
-                    break;
-                }
+                if (udp[i] is not JsonObject item
+                    || !string.Equals(AsText(item["type"]), "salamander", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var password = AsText((item["settings"] as JsonObject)?["password"]) ?? string.Empty;
+                udp.RemoveAt(i);
+                if (udp.Count == 0) root.Remove("udp");
+                return (true, password, Remaining(root));
             }
 
-            if (password is null)
-                return (false, null, finalmask);
-
-            if (udp.Count == 0)
-                root.Remove("udp");
-
-            return (true, password, Remaining(root));
+            return (false, null, finalmask);
         }
 
         /// <summary>

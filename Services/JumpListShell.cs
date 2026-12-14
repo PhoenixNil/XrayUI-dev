@@ -121,7 +121,7 @@ public static unsafe class JumpListShell
 
     private static HashSet<string> ReadRemovedIds(nint array)
     {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> ids = [with(StringComparer.Ordinal)];
         uint count = 0;
         Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, uint*, int>)Table(array)[3])(array, &count));
         var iid = ShellLinkIid;

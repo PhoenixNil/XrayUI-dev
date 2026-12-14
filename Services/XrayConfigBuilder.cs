@@ -86,7 +86,7 @@ namespace XrayUI.Services
             {
                 ["tag"] = XrayConfigConstants.ApiTag,
                 ["listen"] = $"127.0.0.1:{port}",
-                ["services"] = CreateStringArray("RoutingService"),
+                ["services"] = new JsonArray("RoutingService"),
             };
 
             // Both read back from the built config rather than assumed, like the system proxy
@@ -123,18 +123,9 @@ namespace XrayUI.Services
 
             if (IsFakeDnsActive(settings))
             {
-                var pools = new JsonArray();
-                AddNode(pools, new JsonObject
-                {
-                    ["ipPool"] = XrayConfigConstants.FakeDnsPoolV4,
-                    ["poolSize"] = 65535,
-                });
-                AddNode(pools, new JsonObject
-                {
-                    ["ipPool"] = XrayConfigConstants.FakeDnsPoolV6,
-                    ["poolSize"] = 65535,
-                });
-                config["fakedns"] = pools;
+                config["fakedns"] = new JsonArray(
+                    new JsonObject { ["ipPool"] = XrayConfigConstants.FakeDnsPoolV4, ["poolSize"] = 65535 },
+                    new JsonObject { ["ipPool"] = XrayConfigConstants.FakeDnsPoolV6, ["poolSize"] = 65535 });
             }
 
             return config;
@@ -211,19 +202,10 @@ namespace XrayUI.Services
             return log;
         }
 
-        private static JsonArray BuildInbounds(AppSettings settings)
-        {
-            var list = new JsonArray();
-
-            if (settings.IsTunMode)
-            {
-                AddNode(list, BuildTunInbound(settings));
-            }
-
-            AddNode(list, BuildMixedInbound(settings));
-
-            return list;
-        }
+        private static JsonArray BuildInbounds(AppSettings settings) =>
+            settings.IsTunMode
+                ? new JsonArray(BuildTunInbound(settings), BuildMixedInbound(settings))
+                : new JsonArray(BuildMixedInbound(settings));
 
         private static JsonObject BuildMixedInbound(AppSettings settings) => new()
         {
@@ -244,11 +226,11 @@ namespace XrayUI.Services
             // IPv6 is opt-in: only when enabled do we hand the TUN a v6 gateway and hijack ::/0,
             // so IPv4-only networks keep the leak-free v4-only behaviour.
             var gateway = settings.TunIpv6Enabled
-                ? CreateStringArray(XrayConfigConstants.TunGatewayV4, XrayConfigConstants.TunGatewayV6)
-                : CreateStringArray(XrayConfigConstants.TunGatewayV4);
+                ? new JsonArray(XrayConfigConstants.TunGatewayV4, XrayConfigConstants.TunGatewayV6)
+                : new JsonArray(XrayConfigConstants.TunGatewayV4);
             var autoRoutes = settings.TunIpv6Enabled
-                ? CreateStringArray(XrayConfigConstants.TunAutoRouteV4, XrayConfigConstants.TunAutoRouteV6)
-                : CreateStringArray(XrayConfigConstants.TunAutoRouteV4);
+                ? new JsonArray(XrayConfigConstants.TunAutoRouteV4, XrayConfigConstants.TunAutoRouteV6)
+                : new JsonArray(XrayConfigConstants.TunAutoRouteV4);
 
             var tunSettings = new JsonObject
             {
@@ -266,10 +248,10 @@ namespace XrayUI.Services
                 // filter blocks those; the core then requires a resolver on the TUN itself,
                 // inside the gateway or routed range. The address is nominal: the port-53 lead
                 // rule hands every query from tun-in to dns-out, so nothing is ever sent to it.
-                tunSettings["dns"] = CreateStringArray(XrayConfigConstants.TunDnsV4);
+                tunSettings["dns"] = new JsonArray(XrayConfigConstants.TunDnsV4);
                 // "misconfigtun" blocks the IP version that has no route into the TUN, which
                 // is IPv6 unless TunIpv6Enabled is on.
-                tunSettings["autoSystemWfpBlockLeak"] = CreateStringArray("dns", "misconfigtun");
+                tunSettings["autoSystemWfpBlockLeak"] = new JsonArray("dns", "misconfigtun");
             }
 
             return new JsonObject
@@ -430,19 +412,12 @@ namespace XrayUI.Services
         /// </summary>
         private static void ApplyDnsForwarding(JsonObject dnsOut, AppSettings settings)
         {
-            var rules = new JsonArray();
             // Explicit, though it restates the core's default for these two types: once any
             // rule exists, an unlisted A/AAAA query would fall through to the forward below
             // and skip xray's DNS module (split-horizon servers, FakeDNS pool).
-            AddNode(rules, new JsonObject
-            {
-                ["action"] = "hijack",
-                ["qType"] = "1,28"
-            });
-            AddNode(rules, new JsonObject
-            {
-                ["action"] = "direct"
-            });
+            var rules = new JsonArray(
+                new JsonObject { ["action"] = "hijack", ["qType"] = "1,28" },
+                new JsonObject { ["action"] = "direct" });
 
             dnsOut["settings"] = new JsonObject
             {
@@ -543,19 +518,11 @@ namespace XrayUI.Services
         // dialerProxy and, in TUN mode, an interface pin), so this must merge, never replace.
         private static JsonObject GetOrAddSockopt(JsonObject outbound)
         {
-            var streamSettings = outbound["streamSettings"] as JsonObject;
-            if (streamSettings is null)
-            {
-                streamSettings = new JsonObject();
-                outbound["streamSettings"] = streamSettings;
-            }
+            if (outbound["streamSettings"] is not JsonObject streamSettings)
+                outbound["streamSettings"] = streamSettings = [];
 
-            var sockopt = streamSettings["sockopt"] as JsonObject;
-            if (sockopt is null)
-            {
-                sockopt = new JsonObject();
-                streamSettings["sockopt"] = sockopt;
-            }
+            if (streamSettings["sockopt"] is not JsonObject sockopt)
+                streamSettings["sockopt"] = sockopt = [];
 
             return sockopt;
         }
@@ -568,8 +535,7 @@ namespace XrayUI.Services
                 "vmess" => BuildVmessOutbound(server, tag),
                 "vless" => BuildVlessOutbound(server, tag),
                 "hysteria2" => BuildHysteria2Outbound(server, tag),
-                "trojan" => BuildTrojanOutbound(server, tag),
-                "anytls" => BuildAnyTlsOutbound(server, tag),
+                "trojan" or "anytls" => BuildPasswordOutbound(server, tag, protocol),
                 "socks" or "http" => BuildSocksOrHttpOutbound(server, tag, protocol),
                 "wireguard" => BuildWireguardOutbound(server, tag),
                 _ => BuildSsOutbound(server, tag)
@@ -578,8 +544,7 @@ namespace XrayUI.Services
 
         private static JsonObject BuildSsOutbound(ServerEntry server, string tag)
         {
-            var servers = new JsonArray();
-            AddNode(servers, new JsonObject
+            var servers = new JsonArray(new JsonObject
             {
                 ["address"] = server.Host,
                 ["port"] = server.Port,
@@ -587,22 +552,15 @@ namespace XrayUI.Services
                 ["password"] = server.Password
             });
 
-            var outbound = new JsonObject
+            var stream = new JsonObject { ["network"] = "tcp" };
+            ApplyFinalmask(stream, server);
+            return new JsonObject
             {
                 ["tag"] = tag,
                 ["protocol"] = "shadowsocks",
-                ["settings"] = new JsonObject
-                {
-                    ["servers"] = servers
-                },
-                ["streamSettings"] = new JsonObject
-                {
-                    ["network"] = "tcp"
-                }
+                ["settings"] = new JsonObject { ["servers"] = servers },
+                ["streamSettings"] = stream
             };
-
-            ApplyFinalmask((JsonObject)outbound["streamSettings"]!, server);
-            return outbound;
         }
 
         private static JsonObject BuildVmessOutbound(ServerEntry server, string tag)
@@ -633,15 +591,11 @@ namespace XrayUI.Services
 
         private static JsonObject BuildVnextOutbound(ServerEntry server, string tag, string protocol, JsonObject user)
         {
-            var users = new JsonArray();
-            AddNode(users, user);
-
-            var vnext = new JsonArray();
-            AddNode(vnext, new JsonObject
+            var vnext = new JsonArray(new JsonObject
             {
                 ["address"] = server.Host,
                 ["port"] = server.Port,
-                ["users"] = users
+                ["users"] = new JsonArray(user)
             });
 
             return new JsonObject
@@ -691,43 +645,28 @@ namespace XrayUI.Services
             };
         }
 
-        private static JsonObject BuildTrojanOutbound(ServerEntry server, string tag)
-        {
-            return new JsonObject
-            {
-                ["tag"] = tag,
-                ["protocol"] = "trojan",
-                ["settings"] = new JsonObject
-                {
-                    ["address"] = server.Host,
-                    ["port"] = server.Port,
-                    ["password"] = server.Password
-                },
-                ["streamSettings"] = BuildStreamSettings(server)
-            };
-        }
-
-        private static JsonObject BuildAnyTlsOutbound(ServerEntry server, string tag)
+        private static JsonObject BuildPasswordOutbound(ServerEntry server, string tag, string protocol)
         {
             // anytls only interoperates as TCP under TLS or REALITY. Import and the editor already
             // store it that way; pinning it here covers a hand-edited servers file too. The core
             // does not refuse plaintext anytls the way it refuses plaintext VLESS/Trojan, and would
             // send sha256(password), which is the credential itself, in the clear.
-            var security = string.Equals(server.Security, "reality", StringComparison.OrdinalIgnoreCase)
-                ? "reality"
-                : "tls";
+            var isReality = string.Equals(server.Security, "reality", StringComparison.OrdinalIgnoreCase);
+            var stream = protocol == "anytls"
+                ? BuildStreamSettings(server, network: "tcp", security: isReality ? "reality" : "tls")
+                : BuildStreamSettings(server);
 
             return new JsonObject
             {
                 ["tag"] = tag,
-                ["protocol"] = "anytls",
+                ["protocol"] = protocol,
                 ["settings"] = new JsonObject
                 {
                     ["address"] = server.Host,
                     ["port"] = server.Port,
                     ["password"] = server.Password
                 },
-                ["streamSettings"] = BuildStreamSettings(server, network: "tcp", security: security)
+                ["streamSettings"] = stream
             };
         }
 
@@ -742,26 +681,18 @@ namespace XrayUI.Services
             if (!string.IsNullOrWhiteSpace(server.Username)
                 || !string.IsNullOrWhiteSpace(server.Password))
             {
-                var users = new JsonArray();
-                AddNode(users, new JsonObject
+                serverObject["users"] = new JsonArray(new JsonObject
                 {
                     ["user"] = server.Username,
                     ["pass"] = server.Password,
                 });
-                serverObject["users"] = users;
             }
-
-            var servers = new JsonArray();
-            AddNode(servers, serverObject);
 
             return new JsonObject
             {
                 ["tag"] = tag,
                 ["protocol"] = protocol,
-                ["settings"] = new JsonObject
-                {
-                    ["servers"] = servers
-                }
+                ["settings"] = new JsonObject { ["servers"] = new JsonArray(serverObject) }
             };
         }
 
@@ -774,7 +705,7 @@ namespace XrayUI.Services
             {
                 ["publicKey"] = server.WgPublicKey,
                 ["endpoint"] = FormatEndpoint(server.Host, server.Port),
-                ["allowedIPs"] = CreateStringArray("0.0.0.0/0", "::/0"),
+                ["allowedIPs"] = new JsonArray("0.0.0.0/0", "::/0"),
                 ["keepAlive"] = 0
             };
             if (!string.IsNullOrWhiteSpace(server.WgPreSharedKey))
@@ -782,15 +713,12 @@ namespace XrayUI.Services
                 peer["preSharedKey"] = server.WgPreSharedKey;
             }
 
-            var peers = new JsonArray();
-            AddNode(peers, peer);
-
             // No domainStrategy: the core removed it from the wireguard outbound. Domain targets
             // are resolved through the tunnel by its remoteDNS, whose default list is kept.
             var settings = new JsonObject
             {
                 ["secretKey"] = server.WgPrivateKey,
-                ["peers"] = peers
+                ["peers"] = new JsonArray(peer)
             };
 
             // Omit address entirely when no CIDR was configured: an explicit "address": [] reads as
@@ -841,36 +769,17 @@ namespace XrayUI.Services
 
             // Integer form: exactly three comma-separated ints.
             var parts = trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 3 && parts.All(p => int.TryParse(p, out _)))
-            {
-                return ToReservedArray(parts.Select(int.Parse));
-            }
+            if (parts is [var first, var second, var third]
+                && int.TryParse(first, out var a)
+                && int.TryParse(second, out var b)
+                && int.TryParse(third, out var c))
+                return new JsonArray(a, b, c);
 
-            // Base64 form: WARP-style "U4An" decodes to the three reserved bytes. Dropping it would
-            // silently omit settings.reserved and break the handshake for those nodes.
-            try
-            {
-                var bytes = Convert.FromBase64String(trimmed);
-                if (bytes.Length == 3)
-                {
-                    return ToReservedArray(bytes.Select(b => (int)b));
-                }
-            }
-            catch (FormatException)
-            {
-            }
-
-            return null;
-        }
-
-        private static JsonArray ToReservedArray(IEnumerable<int> values)
-        {
-            var array = new JsonArray();
-            foreach (var value in values)
-            {
-                array.Add((JsonNode?)JsonValue.Create(value));
-            }
-            return array;
+            // WARP-style Base64 must also decode to exactly three bytes.
+            Span<byte> bytes = stackalloc byte[3];
+            return Convert.TryFromBase64String(trimmed, bytes, out var count) && count == bytes.Length
+                ? new JsonArray((int)bytes[0], (int)bytes[1], (int)bytes[2])
+                : null;
         }
 
         /// <summary>
@@ -930,7 +839,7 @@ namespace XrayUI.Services
                 // CDN/tunnel nodes (Host header != connect address) need the SNI to match the
                 // Host header when no explicit SNI is given, or the edge can't route the TLS
                 // handshake. Same fallback rule as v2rayN; only ws/xhttp carry a Host header.
-                var hostHeader = (network == "ws" || network == "xhttp") ? server.WsHost : null;
+                var hostHeader = network is "ws" or "xhttp" ? server.WsHost : null;
                 var sni = !string.IsNullOrWhiteSpace(server.Sni) ? server.Sni
                     : !string.IsNullOrWhiteSpace(hostHeader) ? hostHeader
                     : server.Host;
@@ -966,74 +875,52 @@ namespace XrayUI.Services
                 };
             }
 
-            if (network == "ws")
+            if (network == "grpc")
+                stream["grpcSettings"] = new JsonObject { ["serviceName"] = server.Path };
+            else if (network is "ws" or "xhttp")
             {
-                var wsSettings = new JsonObject
-                {
-                    ["path"] = server.Path
-                };
-
-                // The standalone "host" key, same as xhttp below. The older headers.Host
-                // spelling still loads but logs a "will be removed soon" deprecation warning.
+                // Both use a standalone host key. The older headers.Host is deprecated.
+                var settings = new JsonObject { ["path"] = server.Path };
                 if (!string.IsNullOrWhiteSpace(server.WsHost))
-                {
-                    wsSettings["host"] = server.WsHost;
-                }
-
-                stream["wsSettings"] = wsSettings;
-            }
-            else if (network == "grpc")
-            {
-                stream["grpcSettings"] = new JsonObject
-                {
-                    ["serviceName"] = server.Path
-                };
-            }
-            else if (network == "xhttp")
-            {
-                var settings = new JsonObject
-                {
-                    ["path"] = server.Path
-                };
-
-                if (!string.IsNullOrWhiteSpace(server.WsHost))
-                {
                     settings["host"] = server.WsHost;
-                }
 
-                var mode = XhttpSettings.NormalizeMode(server.XhttpMode);
-
-                if (FinalmaskJson.Parse(server.XhttpExtra) is JsonObject extra)
-                {
-                    NormalizeXhttpDownloadSettings(extra);
-                    settings["extra"] = extra;
-
-                    // xray refuses to load stream-one combined with a download split ("Can not
-                    // use "downloadSettings" in "stream-one" mode"). The split server is the
-                    // intent-bearing half of that contradiction, so keep it and omit the mode —
-                    // auto picks a split-compatible one.
-                    if (mode == XhttpSettings.StreamOne && extra["downloadSettings"] is JsonObject)
-                    {
-                        mode = string.Empty;
-                    }
-                }
-
-                if (!string.IsNullOrEmpty(mode))
-                {
-                    settings["mode"] = mode;
-                }
-
-                stream["xhttpSettings"] = settings;
+                if (network == "xhttp")
+                    ApplyXhttpOptions(settings, server);
+                stream[network == "ws" ? "wsSettings" : "xhttpSettings"] = settings;
             }
 
             ApplyFinalmask(stream, server);
             return stream;
         }
 
+        private static void ApplyXhttpOptions(JsonObject settings, ServerEntry server)
+        {
+            var mode = XhttpSettings.NormalizeMode(server.XhttpMode);
+
+            if (FinalmaskJson.Parse(server.XhttpExtra) is JsonObject extra)
+            {
+                NormalizeXhttpDownloadSettings(extra);
+                settings["extra"] = extra;
+
+                // xray refuses to load stream-one combined with a download split ("Can not
+                // use "downloadSettings" in "stream-one" mode"). The split server is the
+                // intent-bearing half of that contradiction, so keep it and omit the mode —
+                // auto picks a split-compatible one.
+                if (mode == XhttpSettings.StreamOne && extra["downloadSettings"] is JsonObject)
+                {
+                    mode = string.Empty;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(mode))
+            {
+                settings["mode"] = mode;
+            }
+        }
+
         private static void ApplyFinalmask(JsonObject streamSettings, ServerEntry server)
         {
-            var finalmask = FinalmaskJson.Parse(server.Finalmask);
-            if (finalmask is JsonObject root)
+            if (FinalmaskJson.Parse(server.Finalmask) is JsonObject root)
             {
                 FinalmaskJson.TranslateLegacyUdpHop(root);
                 streamSettings["finalmask"] = root;
@@ -1063,10 +950,7 @@ namespace XrayUI.Services
                 download["address"] = address;
             }
 
-            if (download["network"] is null)
-            {
-                download["network"] = "xhttp";
-            }
+            download["network"] ??= "xhttp";
 
             if (download["xhttpSettings"] is null && download["path"] is JsonNode path)
             {
@@ -1078,10 +962,7 @@ namespace XrayUI.Services
             if (download["tlsSettings"] is null && download["servername"] is JsonNode serverName)
             {
                 download.Remove("servername");
-                if (download["security"] is null)
-                {
-                    download["security"] = "tls";
-                }
+                download["security"] ??= "tls";
                 download["tlsSettings"] = new JsonObject { ["serverName"] = serverName };
             }
         }
@@ -1098,26 +979,22 @@ namespace XrayUI.Services
             // Smart mode: AdvancedRouting (if set) replaces the default routing template.
             // TUN lead rules and CustomRules are merged on top, so the user cannot lock
             // themselves out of TUN-required system traffic by writing a bad advanced JSON.
-            var hasAdvancedRouting = settings.AdvancedRouting is not null;
-            var baseRouting = hasAdvancedRouting
-                ? (JsonObject)settings.AdvancedRouting!.DeepClone()
-                : BuildDefaultRoutingTemplate(settings, includeFallback: false);
+            var advanced = settings.AdvancedRouting;
+            var baseRouting = advanced?.DeepClone().AsObject()
+                ?? BuildDefaultRoutingTemplate(settings, includeFallback: false);
 
             // baseRouting is exclusively owned (fresh clone or fresh build). Build a fresh rules
             // array so the TUN lead rules can be put in front of the user's own.
-            var baseRules = baseRouting["rules"] as JsonArray ?? new JsonArray();
+            var baseRules = baseRouting["rules"] as JsonArray ?? [];
             var rules = BuildSmartRules(settings, baseRules);
             baseRouting["rules"] = rules;
 
-            if (!hasAdvancedRouting)
+            if (advanced is null)
             {
                 AddDefaultProxyFallbackRule(rules);
             }
 
-            if (baseRouting["domainStrategy"] is null)
-            {
-                baseRouting["domainStrategy"] = "AsIs";
-            }
+            baseRouting["domainStrategy"] ??= "AsIs";
 
             return baseRouting;
         }
@@ -1186,7 +1063,7 @@ namespace XrayUI.Services
                 AddNode(rules, new JsonObject
                 {
                     ["type"] = "field",
-                    ["inboundTag"] = CreateStringArray(XrayConfigConstants.TunInboundTag),
+                    ["inboundTag"] = new JsonArray(XrayConfigConstants.TunInboundTag),
                     ["port"] = "53",
                     ["outboundTag"] = XrayConfigConstants.DnsOutboundTag,
                 });
@@ -1198,7 +1075,7 @@ namespace XrayUI.Services
                 ["outboundTag"] = DirectOutboundTag,
                 // Keep the plain process-name fallback as well as Xray's path sugars. Process
                 // attribution for a second helper core can occasionally lack the full path.
-                ["process"] = CreateStringArray("self/", "xray/", "xray")
+                ["process"] = new JsonArray("self/", "xray/", "xray")
             });
         }
 
@@ -1264,20 +1141,20 @@ namespace XrayUI.Services
             {
                 ["type"] = "field",
                 ["outboundTag"] = ProxyOutboundTag,
-                ["domain"] = CreateStringArray("geosite:google")
+                ["domain"] = new JsonArray("geosite:google")
             });
             var (geositeDomestic, geoipDomestic) = RegionGeoTokens(settings.RoutingRegion);
             AddNode(rules, new JsonObject
             {
                 ["type"] = "field",
                 ["outboundTag"] = DirectOutboundTag,
-                ["domain"] = CreateStringArray(geositeDomestic, "geosite:private")
+                ["domain"] = new JsonArray(geositeDomestic, "geosite:private")
             });
             AddNode(rules, new JsonObject
             {
                 ["type"] = "field",
                 ["outboundTag"] = DirectOutboundTag,
-                ["ip"] = CreateStringArray(geoipDomestic, "geoip:private")
+                ["ip"] = new JsonArray(geoipDomestic, "geoip:private")
             });
             if (includeFallback)
             {
@@ -1333,21 +1210,12 @@ namespace XrayUI.Services
             _    => "223.5.5.5",
         };
 
-        private static JsonObject CustomRuleToJsonObject(CustomRoutingRule rule)
+        private static JsonObject CustomRuleToJsonObject(CustomRoutingRule rule) => new()
         {
-            var node = new JsonObject
-            {
-                ["type"] = "field",
-                ["outboundTag"] = rule.OutboundTag,
-            };
-            switch (rule.Type)
-            {
-                case "ip":      node["ip"]      = CreateStringArray(rule.MatchValues); break;
-                case "process": node["process"] = CreateStringArray(rule.MatchValues); break;
-                default:        node["domain"]  = CreateStringArray(rule.MatchValues); break;
-            }
-            return node;
-        }
+            ["type"] = "field",
+            ["outboundTag"] = rule.OutboundTag,
+            [rule.Type is "ip" or "process" ? rule.Type : "domain"] = CreateStringArray(rule.MatchValues),
+        };
 
         private static JsonObject BuildDns(AppSettings settings)
         {
@@ -1358,26 +1226,23 @@ namespace XrayUI.Services
             var directEntry = new JsonObject
             {
                 ["address"]      = directDns,
-                ["domains"]      = CreateStringArray(geositeDomestic, "geosite:private"),
+                ["domains"]      = new JsonArray(geositeDomestic, "geosite:private"),
                 ["skipFallback"] = true,
             };
-
 
             var proxyEntry = new JsonObject
             {
                 ["address"] = proxyDns,
             };
 
-            var servers = new JsonArray();
+            var servers = new JsonArray(directEntry, proxyEntry);
             if (IsFakeDnsActive(settings))
             {
                 // FakeDNS must be first: it answers initial client lookups with fake IPs. The
                 // real DNS entries below handle outbound-side resolution after sniffing recovers
                 // the original domain.
-                AddValue(servers, XrayConfigConstants.FakeDnsServerTag);
+                servers.Insert(0, XrayConfigConstants.FakeDnsServerTag);
             }
-            AddNode(servers, directEntry);
-            AddNode(servers, proxyEntry);
 
             return new JsonObject
             {
@@ -1387,29 +1252,17 @@ namespace XrayUI.Services
             };
         }
 
-        private static JsonArray CreateStringArray(params string[] values) =>
-            CreateStringArray((IEnumerable<string>)values);
-
         private static JsonArray CreateStringArray(IEnumerable<string> values)
         {
-            var array = new JsonArray();
+            JsonArray array = [];
             foreach (var value in values)
-            {
-                AddValue(array, value);
-            }
+                AddNode(array, value);
 
             return array;
         }
 
-        private static void AddNode(JsonArray array, JsonNode node)
-        {
-            array.Add(node);
-        }
-
-        private static void AddValue(JsonArray array, string value)
-        {
-            array.Add((JsonNode?)JsonValue.Create(value));
-        }
+        // Bind to Add(JsonNode) so a JsonObject never selects the reflection-based Add<T>.
+        private static void AddNode(JsonArray array, JsonNode? node) => array.Add(node);
 
         private const string SpeedtestOutboundTagPrefix = "out-";
 
@@ -1562,7 +1415,7 @@ namespace XrayUI.Services
                 AddNode(rules, new JsonObject
                 {
                     ["type"] = "field",
-                    ["inboundTag"] = CreateStringArray(inTag),
+                    ["inboundTag"] = new JsonArray(inTag),
                     ["outboundTag"] = outTag
                 });
             }

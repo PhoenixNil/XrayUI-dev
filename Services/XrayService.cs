@@ -59,10 +59,7 @@ namespace XrayUI.Services
         {
             lock (_bufferLock)
             {
-                if (_logCount == 0)
-                {
-                    return Array.Empty<string>();
-                }
+                if (_logCount == 0) return [];
 
                 var snapshot = new string[_logCount];
                 if (_logCount < LogBufferMax)

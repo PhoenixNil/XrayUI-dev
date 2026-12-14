@@ -47,6 +47,6 @@
         public const int    TunMtuDefault           = 1500;
 
         public static int NormalizeTunMtu(int mtu) =>
-            mtu >= TunMtuMin && mtu <= TunMtuMax ? mtu : TunMtuDefault;
+            mtu is >= TunMtuMin and <= TunMtuMax ? mtu : TunMtuDefault;
     }
 }

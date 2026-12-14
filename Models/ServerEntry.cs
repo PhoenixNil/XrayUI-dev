@@ -5,55 +5,15 @@ namespace XrayUI.Models
 {
     public partial class ServerEntry : ObservableObject
     {
-        // Stable identifier for this entry; survives rename/dedupe.
-        // Auto-generated for new entries and for legacy entries loaded from JSON without an ID.
-        private string _id = System.Guid.NewGuid().ToString("N");
-
-        public ServerEntry()
-        {
-            SubscriptionId = string.Empty;
-            Name = string.Empty;
-            Host = string.Empty;
-            Protocol = string.Empty;
-            Encryption = string.Empty;
-            Username = string.Empty;
-            Password = string.Empty;
-            Uuid = string.Empty;
-            Network = "tcp";
-            Path = string.Empty;
-            WsHost = string.Empty;
-            XhttpMode = string.Empty;
-            XhttpExtra = string.Empty;
-            Security = string.Empty;
-            Sni = string.Empty;
-            Fingerprint = string.Empty;
-            PinnedPeerCertSha256 = string.Empty;
-            EchConfigList = string.Empty;
-            EchForceQuery = string.Empty;
-            PublicKey = string.Empty;
-            ShortId = string.Empty;
-            SpiderX = string.Empty;
-            Flow = string.Empty;
-            VlessEncryption = string.Empty;
-            Finalmask = string.Empty;
-            ChainEntryServerId = string.Empty;
-            ChainExitServerId = string.Empty;
-            WgPrivateKey = string.Empty;
-            WgPublicKey = string.Empty;
-            WgPreSharedKey = string.Empty;
-            WgLocalAddress = string.Empty;
-            WgReserved = string.Empty;
-        }
-
         /// <summary>ID of the subscription this node was imported from; empty = manually added.</summary>
         [ObservableProperty]
-        public partial string SubscriptionId { get; set; }
+        public partial string SubscriptionId { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string Name { get; set; }
+        public partial string Name { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string Host { get; set; }
+        public partial string Host { get; set; } = string.Empty;
 
         [ObservableProperty]
         public partial int Port { get; set; }
@@ -62,11 +22,11 @@ namespace XrayUI.Models
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(DisplayProtocol))]
         [NotifyPropertyChangedFor(nameof(IsChain))]
-        public partial string Protocol { get; set; }
+        public partial string Protocol { get; set; } = string.Empty;
 
         /// <summary>Cipher for ss; "TLS" / "Reality" / "None" label for vless/vmess/trojan/anytls/hysteria2; "WireGuard" for wireguard</summary>
         [ObservableProperty]
-        public partial string Encryption { get; set; }
+        public partial string Encryption { get; set; } = string.Empty;
 
         // Runtime-only flag (which server xray is currently proxying through).
         // Never persisted — otherwise an export captures it and a later import
@@ -94,44 +54,44 @@ namespace XrayUI.Models
 
         // Auth
         [ObservableProperty]
-        public partial string Username { get; set; }
+        public partial string Username { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string Password { get; set; }
+        public partial string Password { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string Uuid { get; set; }
+        public partial string Uuid { get; set; } = string.Empty;
 
         // Transport
         [ObservableProperty]
-        public partial string Network { get; set; }
+        public partial string Network { get; set; } = "tcp";
 
         [ObservableProperty]
-        public partial string Path { get; set; }
+        public partial string Path { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string WsHost { get; set; }
+        public partial string WsHost { get; set; } = string.Empty;
 
         /// <summary>XHTTP mode: auto | packet-up | stream-up | stream-one. Empty = xray default (auto).</summary>
         [ObservableProperty]
-        public partial string XhttpMode { get; set; }
+        public partial string XhttpMode { get; set; } = string.Empty;
 
         /// <summary>Raw xhttpSettings.extra JSON (padding/xmux settings), shared as the "extra" URI parameter.</summary>
         [ObservableProperty]
-        public partial string XhttpExtra { get; set; }
+        public partial string XhttpExtra { get; set; } = string.Empty;
 
         [ObservableProperty]
         public partial int AlterId { get; set; }
 
         // TLS / Security
         [ObservableProperty]
-        public partial string Security { get; set; }
+        public partial string Security { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string Sni { get; set; }
+        public partial string Sni { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string Fingerprint { get; set; }
+        public partial string Fingerprint { get; set; } = string.Empty;
 
         [ObservableProperty]
         public partial bool AllowInsecure { get; set; }
@@ -155,11 +115,11 @@ namespace XrayUI.Models
         /// entries get one from a Clash config's `fingerprint` or by hand in the edit dialog.
         /// </summary>
         [ObservableProperty]
-        public partial string PinnedPeerCertSha256 { get; set; }
+        public partial string PinnedPeerCertSha256 { get; set; } = string.Empty;
 
         /// <summary>Client-side TLS ECH config list. Empty = disabled.</summary>
         [ObservableProperty]
-        public partial string EchConfigList { get; set; }
+        public partial string EchConfigList { get; set; } = string.Empty;
 
         /// <summary>
         /// ECH force query mode: "half", "full", or empty/none. The core removed the option
@@ -167,67 +127,68 @@ namespace XrayUI.Models
         /// config or editable; it survives only so imported share links round-trip unchanged.
         /// </summary>
         [ObservableProperty]
-        public partial string EchForceQuery { get; set; }
+        public partial string EchForceQuery { get; set; } = string.Empty;
 
         // VLESS Reality
         [ObservableProperty]
-        public partial string PublicKey { get; set; }
+        public partial string PublicKey { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string ShortId { get; set; }
+        public partial string ShortId { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string SpiderX { get; set; }
+        public partial string SpiderX { get; set; } = string.Empty;
 
         /// <summary>VLESS flow: "xtls-rprx-vision" or empty string.</summary>
         [ObservableProperty]
-        public partial string Flow { get; set; }
+        public partial string Flow { get; set; } = string.Empty;
 
         /// <summary>VLESS user-level encryption (Xray PR #5067 PQ encryption, e.g. "mlkem768x25519plus...."). Empty = "none".</summary>
         [ObservableProperty]
-        public partial string VlessEncryption { get; set; }
+        public partial string VlessEncryption { get; set; } = string.Empty;
 
         /// <summary>Raw Xray streamSettings.finalmask JSON, shared as the "fm" URI parameter.</summary>
         [ObservableProperty]
-        public partial string Finalmask { get; set; }
+        public partial string Finalmask { get; set; } = string.Empty;
 
         // Proxy chain
         [ObservableProperty]
-        public partial string ChainEntryServerId { get; set; }
+        public partial string ChainEntryServerId { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string ChainExitServerId { get; set; }
+        public partial string ChainExitServerId { get; set; } = string.Empty;
 
         // WireGuard
         /// <summary>WireGuard client secret (private) key, base64. Maps to xray settings.secretKey.</summary>
         [ObservableProperty]
-        public partial string WgPrivateKey { get; set; }
+        public partial string WgPrivateKey { get; set; } = string.Empty;
 
         /// <summary>WireGuard peer public key, base64. Maps to xray peers[0].publicKey.</summary>
         [ObservableProperty]
-        public partial string WgPublicKey { get; set; }
+        public partial string WgPublicKey { get; set; } = string.Empty;
 
         /// <summary>Optional WireGuard pre-shared key, base64. Maps to xray peers[0].preSharedKey.</summary>
         [ObservableProperty]
-        public partial string WgPreSharedKey { get; set; }
+        public partial string WgPreSharedKey { get; set; } = string.Empty;
 
         /// <summary>Comma-separated local tunnel CIDRs (e.g. "172.16.0.2/32,fd00::2/128"). Maps to xray settings.address.</summary>
         [ObservableProperty]
-        public partial string WgLocalAddress { get; set; }
+        public partial string WgLocalAddress { get; set; } = string.Empty;
 
         /// <summary>Optional WireGuard reserved bytes as "a,b,c". Maps to xray settings.reserved when it yields 3 ints.</summary>
         [ObservableProperty]
-        public partial string WgReserved { get; set; }
+        public partial string WgReserved { get; set; } = string.Empty;
 
         /// <summary>WireGuard tunnel MTU. 0 = let the config builder use its default.</summary>
         [ObservableProperty]
         public partial int WgMtu { get; set; }
 
+        // Stable across renames. Legacy entries can omit the ID or supply a blank one.
         public string Id
         {
-            get => _id;
-            set => SetProperty(ref _id, string.IsNullOrWhiteSpace(value) ? System.Guid.NewGuid().ToString("N") : value);
-        }
+            get;
+            set => SetProperty(ref field, string.IsNullOrWhiteSpace(value) ? System.Guid.NewGuid().ToString("N") : value);
+        } = System.Guid.NewGuid().ToString("N");
 
         [JsonIgnore]
         public string DisplayProtocol => GetDisplayProtocol(Protocol);
@@ -246,6 +207,13 @@ namespace XrayUI.Models
             "wireguard" => "WireGuard",
             "chain" => "ProxyChain",
             _ => protocol ?? string.Empty
+        };
+
+        internal static string GetEncryptionLabel(string? security) => security switch
+        {
+            "reality" => "Reality",
+            "tls" => "TLS",
+            _ => "None",
         };
 
         [JsonIgnore]

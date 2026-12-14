@@ -44,7 +44,7 @@ namespace XrayUI.ViewModels
 
     public sealed partial class ServerListViewModel
     {
-        public ObservableCollection<ServerEntry> Servers { get; } = new();
+        public ObservableCollection<ServerEntry> Servers { get; } = [];
         public bool CanRunServer(ServerEntry server) => !server.IsChain;
         public void RevealServer(ServerEntry server) => SelectedServer = server;
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using XrayUI.Helpers;
 using XrayUI.Models;
 
@@ -28,8 +29,7 @@ namespace XrayUI.Services
         {
             if (feed?.Versions is null) return [];
 
-            var preferZh = language is not null
-                && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            var preferZh = language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
 
             foreach (var entry in feed.Versions)
             {
@@ -48,17 +48,8 @@ namespace XrayUI.Services
             return [];
         }
 
-        private static List<string> Clean(List<string>? lines)
-        {
-            var result = new List<string>();
-            if (lines is null) return result;
-
-            foreach (var line in lines)
-            {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                result.Add(line.Trim());
-            }
-            return result;
-        }
+        private static List<string> Clean(List<string>? lines) =>
+            lines?.Where(static line => !string.IsNullOrWhiteSpace(line))
+                .Select(static line => line.Trim()).ToList() ?? [];
     }
 }

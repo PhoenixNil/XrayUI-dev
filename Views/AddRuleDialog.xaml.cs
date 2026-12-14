@@ -75,28 +75,19 @@ namespace XrayUI.Views
         {
             var tag = GetSelectedType();
 
-            if (BrowsePanel is not null)
-                BrowsePanel.Visibility = tag == "process" ? Visibility.Visible : Visibility.Collapsed;
-
-            if (MatchTextBox is not null)
+            BrowsePanel?.Visibility = tag == "process" ? Visibility.Visible : Visibility.Collapsed;
+            MatchTextBox?.PlaceholderText = tag switch
             {
-                MatchTextBox.PlaceholderText = tag switch
-                {
-                    "ip"      => L.AddRule_PlaceholderIp,
-                    "process" => L.AddRule_PlaceholderProcess,
-                    _         => L.AddRule_PlaceholderDomain,
-                };
-            }
-
-            if (HintTextBlock is not null)
+                "ip"      => L.AddRule_PlaceholderIp,
+                "process" => L.AddRule_PlaceholderProcess,
+                _         => L.AddRule_PlaceholderDomain,
+            };
+            HintTextBlock?.Text = tag switch
             {
-                HintTextBlock.Text = tag switch
-                {
-                    "ip"      => L.AddRule_HintIp,
-                    "process" => L.AddRule_HintProcess,
-                    _         => L.AddRule_HintDomain,
-                };
-            }
+                "ip"      => L.AddRule_HintIp,
+                "process" => L.AddRule_HintProcess,
+                _         => L.AddRule_HintDomain,
+            };
         }
 
         // ── Browse format changes: swap button label between exe / folder ────
@@ -109,10 +100,7 @@ namespace XrayUI.Views
             if (BrowseButtonText is null) return;
             var isFolder = GetSelectedBrowseFormat() == "folder";
             BrowseButtonText.Text = isFolder ? L.AddRule_BrowseFolder : L.AddRule_BrowseExe;
-            if (BrowseButtonIcon is not null)
-            {
-                BrowseButtonIcon.Glyph = isFolder ? "\uE8DA" : "\uE8E5";
-            }
+            BrowseButtonIcon?.Glyph = isFolder ? "\uE8DA" : "\uE8E5";
         }
 
         // Native AOT can be brittle around object-valued ComboBoxItem.Tag from XAML.

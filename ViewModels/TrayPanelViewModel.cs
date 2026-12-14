@@ -41,7 +41,6 @@ namespace XrayUI.ViewModels
         // protocol change.
         private ServerEntry? _server;
         private List<TrayNodeItem> _allPickerItems = [];
-        private string _nodeSearchQuery = string.Empty;
         private bool _refreshQueued;
         private bool _disposed;
 
@@ -138,13 +137,13 @@ namespace XrayUI.ViewModels
 
         public string NodeSearchQuery
         {
-            get => _nodeSearchQuery;
+            get;
             set
             {
-                if (SetProperty(ref _nodeSearchQuery, value ?? string.Empty) && IsNodePickerOpen)
+                if (SetProperty(ref field, value ?? string.Empty) && IsNodePickerOpen)
                     FilterPickerItems();
             }
-        }
+        } = string.Empty;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(PickerSelectedItem), nameof(EmptyPickerVisibility))]
@@ -404,9 +403,9 @@ namespace XrayUI.ViewModels
             var server = _main.DisplayedServer;
             if (ReferenceEquals(server, _server)) return;
 
-            if (_server is not null) _server.PropertyChanged -= OnServerPropertyChanged;
+            _server?.PropertyChanged -= OnServerPropertyChanged;
             _server = server;
-            if (_server is not null) _server.PropertyChanged += OnServerPropertyChanged;
+            _server?.PropertyChanged += OnServerPropertyChanged;
 
             OnPropertyChanged(nameof(ProtocolText));
             OnPropertyChanged(nameof(Protocol));
@@ -442,7 +441,7 @@ namespace XrayUI.ViewModels
             _main.PropertyChanged -= OnMainPropertyChanged;
             Panel.PropertyChanged -= OnPanelPropertyChanged;
             _servers.CollectionChanged -= OnServersCollectionChanged;
-            if (_server is not null) _server.PropertyChanged -= OnServerPropertyChanged;
+            _server?.PropertyChanged -= OnServerPropertyChanged;
             _server = null;
         }
     }

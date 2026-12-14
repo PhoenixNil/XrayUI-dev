@@ -27,10 +27,8 @@ namespace XrayUI.ViewModels
             _onDelete      = onDelete;
             _onEdit        = onEdit;
 
-            Subscriptions = new ObservableCollection<SubscriptionEntry>(source);
+            Subscriptions = new(source);
             Subscriptions.CollectionChanged += OnCollectionChanged;
-            SubscriptionUrl = string.Empty;
-            SubscriptionName = string.Empty;
         }
 
         [ObservableProperty]
@@ -44,10 +42,10 @@ namespace XrayUI.ViewModels
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(CanAddSubscription))]
-        public partial string SubscriptionUrl { get; set; }
+        public partial string SubscriptionUrl { get; set; } = string.Empty;
 
         [ObservableProperty]
-        public partial string SubscriptionName { get; set; }
+        public partial string SubscriptionName { get; set; } = string.Empty;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(RefreshAllText))]
@@ -103,8 +101,11 @@ namespace XrayUI.ViewModels
         }
 
         [RelayCommand]
-        private Task RefreshSubscription(SubscriptionEntry sub) =>
-            _onRefreshMany((SubscriptionEntry[])[sub], null);
+        private Task RefreshSubscription(SubscriptionEntry sub)
+        {
+            SubscriptionEntry[] batch = [sub];
+            return _onRefreshMany(batch, null);
+        }
 
         /// <summary>
         /// Uses the same bounded batch runner as scheduled refreshes. Individual failures land in
@@ -135,15 +136,11 @@ namespace XrayUI.ViewModels
             string name,
             int autoRefreshIntervalMinutes)
         {
-            var oldUrl                    = sub.Url;
-            var oldName                   = sub.Name;
-            var oldUsage                  = sub.Usage;
-            var oldAutoRefreshInterval    = sub.AutoRefreshIntervalMinutes;
-            var oldLastRefreshAttempt     = sub.LastRefreshAttempt;
+            var original = (sub.Url, sub.Name, sub.Usage, sub.AutoRefreshIntervalMinutes, sub.LastRefreshAttempt);
             var normalizedRefreshInterval =
                 SubscriptionRefreshSchedule.NormalizeInterval(autoRefreshIntervalMinutes);
-            var urlChanged = !string.Equals(sub.Url, url, StringComparison.Ordinal);
-            var scheduleChanged = oldAutoRefreshInterval != normalizedRefreshInterval;
+            var urlChanged = original.Url != url;
+            var scheduleChanged = original.AutoRefreshIntervalMinutes != normalizedRefreshInterval;
             var editSaved = false;
 
             sub.Url  = url;
@@ -168,17 +165,13 @@ namespace XrayUI.ViewModels
             {
                 await _onEdit(sub);
                 editSaved = true;
-                if (urlChanged) await _onRefreshMany((SubscriptionEntry[])[sub], null);
+                if (urlChanged) await RefreshSubscription(sub);
             }
             catch (Exception ex)
             {
                 if (!editSaved)
                 {
-                    sub.Url   = oldUrl;
-                    sub.Name  = oldName;
-                    sub.Usage = oldUsage;
-                    sub.AutoRefreshIntervalMinutes = oldAutoRefreshInterval;
-                    sub.LastRefreshAttempt = oldLastRefreshAttempt;
+                    (sub.Url, sub.Name, sub.Usage, sub.AutoRefreshIntervalMinutes, sub.LastRefreshAttempt) = original;
                 }
 
                 // Fetch failures are handled inside the refresh callback and land in

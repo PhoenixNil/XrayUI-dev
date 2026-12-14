@@ -15,10 +15,8 @@ namespace XrayUI.Services
     /// <summary>
     /// Builds and shows ContentDialogs using a deferred XamlRoot (captured on first use).
     /// </summary>
-    public class DialogService : IDialogService
+    public class DialogService(Func<XamlRoot?> xamlRootFactory) : IDialogService
     {
-        private readonly Func<XamlRoot?> _xamlRootFactory;
-
         // Wrap and cap plain messages so short notices do not expand to the dialog's max width.
         private static TextBlock CreateMessageText(string message) => new()
         {
@@ -27,13 +25,8 @@ namespace XrayUI.Services
             MaxWidth = 280,
         };
 
-        public DialogService(Func<XamlRoot?> xamlRootFactory)
-        {
-            _xamlRootFactory = xamlRootFactory;
-        }
-
         private XamlRoot XamlRoot =>
-            _xamlRootFactory() ?? throw new InvalidOperationException("XamlRoot not available.");
+            xamlRootFactory() ?? throw new InvalidOperationException("XamlRoot not available.");
 
         // ── Import link ───────────────────────────────────────────────────────
 
@@ -84,7 +77,7 @@ namespace XrayUI.Services
             var dialog = CreateDialog();
             dialog.Content = new ManageSubscriptionsDialog(vm);
 
-            void SyncDialogButtons()
+            void SyncDialogButtons(object? sender = null, PropertyChangedEventArgs? args = null)
             {
                 if (vm.IsAddPage)
                 {
@@ -101,8 +94,7 @@ namespace XrayUI.Services
                 dialog.IsPrimaryButtonEnabled = false;
             }
 
-            PropertyChangedEventHandler handler = (_, _) => SyncDialogButtons();
-            vm.PropertyChanged += handler;
+            vm.PropertyChanged += SyncDialogButtons;
             SyncDialogButtons();
 
             try
@@ -112,7 +104,7 @@ namespace XrayUI.Services
             }
             finally
             {
-                vm.PropertyChanged -= handler;
+                vm.PropertyChanged -= SyncDialogButtons;
             }
         }
 
@@ -129,17 +121,21 @@ namespace XrayUI.Services
                 SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline
             };
             var cmbProtocol = new ComboBox { Header = L.EditServer_Protocol, MinWidth = 200 };
-            foreach (var p in new[] { "ss", "vmess", "vless", "hysteria2", "trojan", "anytls", "socks", "http", "wireguard" })
+            string[] protocols = ["ss", "vmess", "vless", "hysteria2", "trojan", "anytls", "socks", "http", "wireguard"];
+            foreach (var p in protocols)
                 cmbProtocol.Items.Add(new ComboBoxItem { Content = ServerEntry.GetDisplayProtocol(p), Tag = p });
             SetProtocolCode(cmbProtocol, existing?.Protocol?.ToLower() ?? "ss");
 
-            var cmbEncryption = new ComboBox { Header = L.EditServer_Encryption, MinWidth = 200 };
-            foreach (var m in new[]
-                     {
-                         "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "2022-blake3-aes-128-gcm",
-                         "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
-                     })
-                cmbEncryption.Items.Add(m);
+            var cmbEncryption = new ComboBox
+            {
+                Header = L.EditServer_Encryption,
+                MinWidth = 200,
+                Items =
+                {
+                    "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "2022-blake3-aes-128-gcm",
+                    "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
+                }
+            };
             if (existing?.Encryption is { Length: > 0 } existingEnc && !cmbEncryption.Items.Contains(existingEnc))
                 cmbEncryption.Items.Add(existingEnc);
             cmbEncryption.SelectedItem = existing?.Encryption ?? "aes-128-gcm";
@@ -148,29 +144,28 @@ namespace XrayUI.Services
             var txtUuid = new TextBox { Header = "UUID (VMess / VLESS)", Text = existing?.Uuid ?? string.Empty };
             var numAlterId = new NumberBox
                 { Header = "AlterId (VMess)", Value = existing?.AlterId ?? 0, Minimum = 0, Maximum = 65535 };
-            var cmbNetwork = new ComboBox { Header = L.EditServer_Transport, MinWidth = 200 };
-            var networks = new[] { "tcp", "ws", "grpc", "xhttp" };
-            foreach (var n in networks)
-                cmbNetwork.Items.Add(n);
-            var initialNetwork = existing?.Network?.Trim().ToLowerInvariant();
-            cmbNetwork.SelectedItem = Array.IndexOf(networks, initialNetwork) >= 0 ? initialNetwork : "tcp";
+
+            static ComboBox CreateChoice(string header, string? selected, params ReadOnlySpan<string> choices)
+            {
+                var combo = new ComboBox { Header = header, MinWidth = 200 };
+                foreach (var choice in choices)
+                    combo.Items.Add(choice);
+                combo.SelectedItem = selected is not null && choices.Contains(selected) ? selected : choices[0];
+                return combo;
+            }
+
+            var cmbNetwork = CreateChoice(L.EditServer_Transport, existing?.Network?.Trim().ToLowerInvariant(),
+                "tcp", "ws", "grpc", "xhttp");
 
             var txtPath = new TextBox { Header = L.EditServer_Path, Text = existing?.Path ?? string.Empty };
             var txtWsHost = new TextBox { Header = L.EditServer_WsHost, Text = existing?.WsHost ?? string.Empty };
             // Literal English headers — technical fields, same convention as SNI / Finalmask (JSON).
             // Blank first item = "not set": omitted from the config so xray defaults to auto.
-            var cmbXhttpMode = new ComboBox { Header = "XHTTP Mode", MinWidth = 200 };
-            cmbXhttpMode.Items.Add(string.Empty);
-            foreach (var m in XhttpSettings.Modes)
-                cmbXhttpMode.Items.Add(m);
-            cmbXhttpMode.SelectedItem = XhttpSettings.NormalizeMode(existing?.XhttpMode);
+            var cmbXhttpMode = CreateChoice("XHTTP Mode", XhttpSettings.NormalizeMode(existing?.XhttpMode),
+                [string.Empty, .. XhttpSettings.Modes]);
             var txtXhttpExtra = CreateJsonTextBox("XHTTP Extra (JSON)", existing?.XhttpExtra);
-            var cmbSecurity = new ComboBox { Header = L.EditServer_Security, MinWidth = 200 };
-            var securities = new[] { "none", "tls", "reality" };
-            foreach (var s in securities)
-                cmbSecurity.Items.Add(s);
-            var initialSecurity = existing?.Security?.Trim().ToLowerInvariant();
-            cmbSecurity.SelectedItem = Array.IndexOf(securities, initialSecurity) >= 0 ? initialSecurity : "none";
+            var cmbSecurity = CreateChoice(L.EditServer_Security, existing?.Security?.Trim().ToLowerInvariant(),
+                "none", "tls", "reality");
 
             var txtSni = new TextBox { Header = "SNI", Text = existing?.Sni ?? string.Empty };
             var txtFp = new TextBox { Header = L.EditServer_Fingerprint, Text = existing?.Fingerprint ?? string.Empty };
@@ -259,70 +254,44 @@ namespace XrayUI.Services
             var rowWgMtu = Wrap(numWgMtu);
             var rowWgReserved = Wrap(txtWgReserved);
 
+            static void Show(bool visible, params ReadOnlySpan<UIElement> elements)
+            {
+                var visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var element in elements)
+                    element.Visibility = visibility;
+            }
+
             void UpdateVisibility()
             {
                 var proto = GetProtocolCode(cmbProtocol) ?? "ss";
                 var net = cmbNetwork.SelectedItem?.ToString() ?? "tcp";
                 var sec = cmbSecurity.SelectedItem?.ToString() ?? "none";
 
-                bool isSs = proto == "ss";
-                bool isVmess = proto == "vmess";
-                bool isVless = proto == "vless";
-                bool isHysteria2 = proto == "hysteria2";
-                bool isTrojan = proto == "trojan";
-                bool isAnyTls = proto == "anytls";
-                bool isSocks = proto == "socks";
-                bool isHttp = proto == "http";
-                bool isWireguard = proto == "wireguard";
-                // anytls is TCP only, so it gets no network combo, but it picks TLS or REALITY like
-                // the stream protocols (the tcp dialer runs either beneath the anytls session).
-                bool hasSecurityChoice = !isHysteria2 && !isSocks && !isHttp && !isWireguard;
-                bool isStandardTransport = hasSecurityChoice && !isAnyTls;
-                bool hasWs = isStandardTransport && net == "ws";
-                bool hasXhttp = isStandardTransport && net == "xhttp";
-                bool hasGrpc = isStandardTransport && net == "grpc";
-                bool hasTls = hasSecurityChoice && (sec == "tls" || sec == "reality");
+                // AnyTLS selects TLS or REALITY but always uses TCP.
+                bool hasSecurityChoice = proto is not ("hysteria2" or "socks" or "http" or "wireguard");
+                bool hasTransport = hasSecurityChoice && proto != "anytls";
+                bool hasTls = hasSecurityChoice && sec is ("tls" or "reality");
                 bool hasReality = hasSecurityChoice && sec == "reality";
-                bool hasEch = isVless && sec == "tls";
 
-                cmbNetwork.Visibility = isStandardTransport ? Visibility.Visible : Visibility.Collapsed;
-                cmbSecurity.Visibility = hasSecurityChoice ? Visibility.Visible : Visibility.Collapsed;
-
-                rowEncryption.Visibility = isSs ? Visibility.Visible : Visibility.Collapsed;
-                rowUsername.Visibility = (isSocks || isHttp) ? Visibility.Visible : Visibility.Collapsed;
-                rowPassword.Visibility = (isSs || isHysteria2 || isTrojan || isAnyTls || isSocks || isHttp)
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
-                rowUuid.Visibility = (isVmess || isVless) ? Visibility.Visible : Visibility.Collapsed;
-                rowAlterId.Visibility = isVmess ? Visibility.Visible : Visibility.Collapsed;
-                rowPath.Visibility = (hasWs || hasXhttp || hasGrpc) ? Visibility.Visible : Visibility.Collapsed;
-                rowWsHost.Visibility = (hasWs || hasXhttp) ? Visibility.Visible : Visibility.Collapsed;
-                rowXhttpMode.Visibility = hasXhttp ? Visibility.Visible : Visibility.Collapsed;
-                rowXhttpExtra.Visibility = hasXhttp ? Visibility.Visible : Visibility.Collapsed;
-                rowSni.Visibility = (hasTls || isHysteria2) ? Visibility.Visible : Visibility.Collapsed;
-                rowFp.Visibility = hasTls ? Visibility.Visible : Visibility.Collapsed;
-                rowAllowInsecure.Visibility = (hasTls || isHysteria2) ? Visibility.Visible : Visibility.Collapsed;
-                // Every TLS outbound can pin; REALITY cannot (it authenticates by public key and
-                // has no tlsSettings), so this tracks rowSni/rowAllowInsecure minus reality.
-                rowPinnedCert.Visibility = ((hasTls && !hasReality) || isHysteria2)
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
-                // Same reach as the pin: both are tlsSettings keys.
-                rowUseSystemCa.Visibility = rowPinnedCert.Visibility;
-                rowEchConfigList.Visibility = hasEch ? Visibility.Visible : Visibility.Collapsed;
-                rowPk.Visibility = hasReality ? Visibility.Visible : Visibility.Collapsed;
-                rowSid.Visibility = hasReality ? Visibility.Visible : Visibility.Collapsed;
-                rowSpx.Visibility = hasReality ? Visibility.Visible : Visibility.Collapsed;
-                rowFlow.Visibility = isVless ? Visibility.Visible : Visibility.Collapsed;
-                rowVlessEncryption.Visibility = isVless ? Visibility.Visible : Visibility.Collapsed;
-
-                var wg = isWireguard ? Visibility.Visible : Visibility.Collapsed;
-                rowWgPrivateKey.Visibility = wg;
-                rowWgPublicKey.Visibility = wg;
-                rowWgPreSharedKey.Visibility = wg;
-                rowWgLocalAddress.Visibility = wg;
-                rowWgMtu.Visibility = wg;
-                rowWgReserved.Visibility = wg;
+                Show(hasTransport, cmbNetwork);
+                Show(hasSecurityChoice, cmbSecurity);
+                Show(proto == "ss", rowEncryption);
+                Show(proto is "socks" or "http", rowUsername);
+                Show(proto is "ss" or "hysteria2" or "trojan" or "anytls" or "socks" or "http", rowPassword);
+                Show(proto is "vmess" or "vless", rowUuid);
+                Show(proto == "vmess", rowAlterId);
+                Show(hasTransport && net is ("ws" or "xhttp" or "grpc"), rowPath);
+                Show(hasTransport && net is ("ws" or "xhttp"), rowWsHost);
+                Show(hasTransport && net == "xhttp", rowXhttpMode, rowXhttpExtra);
+                Show(hasTls || proto == "hysteria2", rowSni, rowAllowInsecure);
+                Show(hasTls, rowFp);
+                // REALITY authenticates by public key and has no tlsSettings.
+                Show((hasTls && !hasReality) || proto == "hysteria2", rowPinnedCert, rowUseSystemCa);
+                Show(proto == "vless" && sec == "tls", rowEchConfigList);
+                Show(hasReality, rowPk, rowSid, rowSpx);
+                Show(proto == "vless", rowFlow, rowVlessEncryption);
+                Show(proto == "wireguard", rowWgPrivateKey, rowWgPublicKey, rowWgPreSharedKey,
+                    rowWgLocalAddress, rowWgMtu, rowWgReserved);
             }
 
             // anytls is never plaintext, so it is not offered "none" at all: picking it would only
@@ -348,7 +317,7 @@ namespace XrayUI.Services
             cmbProtocol.SelectionChanged += (_, _) =>
             {
                 var proto = GetProtocolCode(cmbProtocol);
-                if ((proto == "trojan" || proto == "hysteria2")
+                if (proto is "trojan" or "hysteria2"
                     && cmbSecurity.SelectedItem?.ToString() is null or "none")
                 {
                     cmbSecurity.SelectedItem = "tls";
@@ -391,7 +360,7 @@ namespace XrayUI.Services
             };
 
             var dialog = CreateDialog();
-            dialog.Title = existing == null ? L.EditServer_AddTitle : L.EditServer_EditTitle;
+            dialog.Title = existing is null ? L.EditServer_AddTitle : L.EditServer_EditTitle;
             dialog.PrimaryButtonText = L.Dialog_Save;
             dialog.CloseButtonText = L.Dialog_Cancel;
             dialog.DefaultButton = ContentDialogButton.Primary;
@@ -533,12 +502,8 @@ namespace XrayUI.Services
                 entry.SpiderX = string.Empty;
             }
 
-            if (entry.Protocol != "ss" && entry.Protocol != "socks" && entry.Protocol != "http" && entry.Protocol != "wireguard")
-            {
-                entry.Encryption = entry.Security == "reality" ? "Reality"
-                    : entry.Security == "tls" ? "TLS"
-                    : "None";
-            }
+            if (entry.Protocol is not ("ss" or "socks" or "http" or "wireguard"))
+                entry.Encryption = ServerEntry.GetEncryptionLabel(entry.Security);
 
             return entry;
         }
@@ -816,10 +781,10 @@ namespace XrayUI.Services
             {
                 statusText.Text = update.Message;
 
-                if (update.Percent.HasValue)
+                if (update.Percent is { } percent)
                 {
                     progressBar.IsIndeterminate = false;
-                    progressBar.Value = Math.Clamp(update.Percent.Value, 0, 100);
+                    progressBar.Value = Math.Clamp(percent, 0, 100);
                 }
                 else
                 {
@@ -1133,14 +1098,16 @@ namespace XrayUI.Services
                 ("Quad9", "9.9.9.9"),
                 ("DoH", "https://cloudflare-dns.com/dns-query"));
 
-            var strategyCmb = new ComboBox { MinWidth = 100 };
-            foreach (var item in new[] { L.Dns_Strategy_V4Only, L.Dns_Strategy_V6Only, L.Dns_Strategy_Auto })
-                strategyCmb.Items.Add(item);
-            strategyCmb.SelectedIndex = settings.DnsQueryStrategy switch
+            var strategyCmb = new ComboBox
             {
-                DnsQueryStrategy.IPv6 => 1,
-                DnsQueryStrategy.Any => 2,
-                _ => 0,
+                MinWidth = 100,
+                Items = { L.Dns_Strategy_V4Only, L.Dns_Strategy_V6Only, L.Dns_Strategy_Auto },
+                SelectedIndex = settings.DnsQueryStrategy switch
+                {
+                    DnsQueryStrategy.IPv6 => 1,
+                    DnsQueryStrategy.Any => 2,
+                    _ => 0,
+                }
             };
 
             var cacheSwitch = new ToggleSwitch
@@ -1293,15 +1260,13 @@ namespace XrayUI.Services
         /// Use object-initializer syntax to set the remaining properties.
         /// </summary>
         /// <param name="xamlRootOverride">If supplied, roots the dialog in this window instead of the MainWindow factory.</param>
-        private ContentDialog CreateDialog(XamlRoot? xamlRootOverride = null) => new ContentDialog
+        private ContentDialog CreateDialog(XamlRoot? xamlRootOverride = null) => new()
         {
             XamlRoot = xamlRootOverride ?? XamlRoot,
             RequestedTheme = ThemeHelper.ActualTheme,
         };
 
-        private static Border Wrap(FrameworkElement child) =>
-            new Border { Child = child };
-
+        private static Border Wrap(FrameworkElement child) => new() { Child = child };
 
         private const string RevealGlyph = "\uE7B3";   // RedEye
         private const string ConcealGlyph = "\uED1A";  // Hide

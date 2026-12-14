@@ -9,16 +9,22 @@ using XrayUI.Services;
 
 namespace XrayUI.ViewModels
 {
-    public partial class ControlPanelViewModel : ObservableObject
+    public partial class ControlPanelViewModel(
+        IDialogService dialogs,
+        SettingsService settings,
+        XrayService xray,
+        TunService tunService,
+        IUpdateService update,
+        ConfigProfileStore profiles) : ObservableObject
     {
-        private readonly IDialogService _dialogs;
-        private readonly SettingsService _settings;
-        private readonly XrayService _xray;
-        private readonly TunService _tunService;
-        private readonly ConfigProfileStore _profiles;
-        private readonly IUpdateService _update;
+        private readonly IDialogService _dialogs = dialogs;
+        private readonly SettingsService _settings = settings;
+        private readonly XrayService _xray = xray;
+        private readonly TunService _tunService = tunService;
+        private readonly ConfigProfileStore _profiles = profiles;
+        private readonly IUpdateService _update = update;
         private UpdateInfo? _availableUpdate;
-        private IReadOnlyList<string> _availableUpdateNotes = Array.Empty<string>();
+        private IReadOnlyList<string> _availableUpdateNotes = [];
         // Guards OnIsTunModeChanged from firing the dialog when we update internally
         private bool _isTunInternalUpdate;
 
@@ -38,11 +44,11 @@ namespace XrayUI.ViewModels
         public XrayService XrayService => _xray;
         public SettingsService SettingsService => _settings;
 
-        public Func<ServerEntry?> GetSelectedServer { get; set; } = () => null;
+        public Func<ServerEntry?> GetSelectedServer { get; set; } = static () => null;
 
-        public Func<IEnumerable<ServerEntry>> GetAllServers { get; set; } = () => Array.Empty<ServerEntry>();
+        public Func<IEnumerable<ServerEntry>> GetAllServers { get; set; } = static () => [];
 
-        public Func<bool> CanStartSelectedServer { get; set; } = () => false;
+        public Func<bool> CanStartSelectedServer { get; set; } = static () => false;
 
         // Snapshot of the server xray is actually running with, so reapply restarts
         // against the live session rather than whatever is now selected in the list.
@@ -106,31 +112,10 @@ namespace XrayUI.ViewModels
 
         public event EventHandler<ConfigProfileRequest>? ShowConfigProfilesRequested;
 
-        public ControlPanelViewModel(
-            IDialogService dialogs,
-            SettingsService settings,
-            XrayService xray,
-            TunService tunService,
-            IUpdateService update,
-            ConfigProfileStore profiles)
-        {
-            _dialogs        = dialogs;
-            _settings       = settings;
-            _xray           = xray;
-            _tunService     = tunService;
-            _update         = update;
-            _profiles       = profiles;
-
-            StartStopButtonContent = L.ControlPanel_Start;
-            LocalPort              = 16890;
-            RoutingMode            = "smart";
-            IsSystemProxyEnabled   = true;
-        }
-
         // ── Running state ─────────────────────────────────────────────────────────────────────────────────────────────
 
         [ObservableProperty]
-        public partial string StartStopButtonContent { get; private set; }
+        public partial string StartStopButtonContent { get; private set; } = L.ControlPanel_Start;
 
         [ObservableProperty]
         public partial bool StartStopButtonChecked { get; private set; }
@@ -859,7 +844,7 @@ namespace XrayUI.ViewModels
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(LocalPortText))]
-        public partial int LocalPort { get; set; }
+        public partial int LocalPort { get; set; } = 16890;
 
         [ObservableProperty]
         public partial bool AllowLanConnections { get; set; }
@@ -870,22 +855,18 @@ namespace XrayUI.ViewModels
         private async Task EditLocalPort()
         {
             var result = await _dialogs.ShowEditPortDialogAsync(LocalPort, AllowLanConnections);
-            if (result.HasValue && (result.Value.port != LocalPort || result.Value.allowLan != AllowLanConnections))
-            {
-                LocalPort = result.Value.port;
-                AllowLanConnections = result.Value.allowLan;
-                var settings = await _settings.LoadSettingsAsync();
-                settings.LocalMixedPort = LocalPort;
-                settings.AllowLanConnections = AllowLanConnections;
-                await TrySaveSettingsAsync(settings, "persist local port");
+            if (result is not { } next || next == (LocalPort, AllowLanConnections)) return;
 
-                // Apply live if xray is currently running (a TUN session is rebuilt).
-                if (IsRunning)
-                {
-                    try { await ReapplyRoutingAsync(); }
-                    catch (Exception ex) { Debug.WriteLine($"[ControlPanel] Reapply after port/LAN change failed: {ex.Message}"); }
-                }
-            }
+            (LocalPort, AllowLanConnections) = next;
+            var settings = await _settings.LoadSettingsAsync();
+            settings.LocalMixedPort = LocalPort;
+            settings.AllowLanConnections = AllowLanConnections;
+            await TrySaveSettingsAsync(settings, "persist local port");
+
+            // Apply live if xray is currently running (a TUN session is rebuilt).
+            if (!IsRunning) return;
+            try { await ReapplyRoutingAsync(); }
+            catch (Exception ex) { Debug.WriteLine($"[ControlPanel] Reapply after port/LAN change failed: {ex.Message}"); }
         }
 
         // ── Logs ──────────────────────────────────────────────────────────────
@@ -944,7 +925,7 @@ namespace XrayUI.ViewModels
         /// For display, bind to <see cref="RoutingModeText"/>.</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(RoutingModeText))]
-        public partial string RoutingMode { get; set; }
+        public partial string RoutingMode { get; set; } = "smart";
 
         /// <summary>Localized display string for the status bar / mini view. A config profile
         /// owns routing outright, so neither built-in mode describes what is running.</summary>
@@ -978,7 +959,7 @@ namespace XrayUI.ViewModels
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsGlobalProxyChecked))]
         [NotifyPropertyChangedFor(nameof(IsNoTakeoverChecked))]
-        public partial bool IsSystemProxyEnabled { get; set; }
+        public partial bool IsSystemProxyEnabled { get; set; } = true;
 
         public bool IsGlobalProxyChecked => IsSystemProxyEnabled;
         public bool IsNoTakeoverChecked  => !IsSystemProxyEnabled;

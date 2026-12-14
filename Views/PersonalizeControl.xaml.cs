@@ -190,20 +190,19 @@ namespace XrayUI.Views
                 : GlobalHotkeyStore.RoutingId;
             var (mods, vk) = GlobalHotkeyStore.GetCombo(id);
             var result = await ViewModel.Dialogs.ShowHotkeyRecorderDialogAsync(L.Personalize_HotkeysDialogTitle, mods, vk);
-            if (result is null) return; // cancelled — nothing touched
+            if (result is not { } hotkey) return; // cancelled — nothing touched
 
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(ThemeHelper.MainWindow);
 
-            if (result.Value.cleared)
+            HotkeyInterop.UnregisterHotKey(hWnd, id);
+            if (hotkey.cleared)
             {
-                HotkeyInterop.UnregisterHotKey(hWnd, id);
                 ViewModel.ClearHotkey(id);
                 ShowHotkeySaved(L.Personalize_HotkeyClearedMsg);
                 return;
             }
 
-            HotkeyInterop.UnregisterHotKey(hWnd, id);
-            if (!HotkeyInterop.RegisterHotKey(hWnd, id, result.Value.mods | GlobalHotkeyStore.ModNoRepeat, result.Value.vk))
+            if (!HotkeyInterop.RegisterHotKey(hWnd, id, hotkey.mods | GlobalHotkeyStore.ModNoRepeat, hotkey.vk))
             {
                 await ViewModel.Dialogs.ShowErrorAsync(L.Personalize_HotkeyConflictTitle, L.Personalize_HotkeyConflictMsg);
                 // Store wasn't mutated — re-assert whatever was previously registered for this id.
@@ -211,7 +210,7 @@ namespace XrayUI.Views
                 return;
             }
 
-            ViewModel.SetHotkey(id, result.Value.mods, result.Value.vk);
+            ViewModel.SetHotkey(id, hotkey.mods, hotkey.vk);
             ShowHotkeySaved(L.Personalize_HotkeySavedMsg);
         }
 

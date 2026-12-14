@@ -111,7 +111,7 @@ namespace XrayUI.Tests
         [Fact]
         public void Parse_Base64ListWithInvalidUtf8InOneName_KeepsAllNodes()
         {
-            var bytes = new List<byte>();
+            List<byte> bytes = [];
             bytes.AddRange(Encoding.ASCII.GetBytes("socks5://1.2.3.4:1080#A"));
             bytes.Add(0xFF);
             bytes.AddRange(Encoding.ASCII.GetBytes("\nsocks5://5.6.7.8:1081#B"));

@@ -7,7 +7,7 @@ namespace XrayUI.ViewModels
 {
     public sealed partial class ServerListViewModel : ObservableObject
     {
-        private readonly ServerListRows _rows = new();
+        private readonly ServerListRows _rows = [];
 
         public ObservableCollection<ServerEntry> VisibleServers => _rows;
 

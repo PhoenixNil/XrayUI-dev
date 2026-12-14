@@ -30,30 +30,28 @@ namespace XrayUI.Services
         /// </summary>
         public static ClashParseResult Parse(string yamlText)
         {
-            var nodes = new List<ServerEntry>();
+            List<ServerEntry> nodes = [];
             int skipped = 0;
 
             var stream = new YamlStream();
             stream.Load(new StringReader(yamlText));
 
-            if (stream.Documents.Count == 0 ||
-                stream.Documents[0].RootNode is not YamlMappingNode root ||
-                Child(root, "proxies") is not YamlSequenceNode proxies)
-                return new ClashParseResult(nodes, 0);
+            if (stream.Documents is not [{ RootNode: YamlMappingNode root }, ..]
+                || Child(root, "proxies") is not YamlSequenceNode proxies)
+                return new(nodes, 0);
 
             foreach (var item in proxies.Children)
             {
                 if (item is not YamlMappingNode p)
                     continue;
 
-                var entry = MapProxy(p);
-                if (entry is null)
-                    skipped++;
-                else
+                if (MapProxy(p) is { } entry)
                     nodes.Add(entry);
+                else
+                    skipped++;
             }
 
-            return new ClashParseResult(nodes, skipped);
+            return new(nodes, skipped);
         }
 
         // Returns null for unsupported protocols and for entries missing a usable host/port
@@ -73,10 +71,12 @@ namespace XrayUI.Services
                 _                   => null,
             };
 
-            if (entry is null || string.IsNullOrWhiteSpace(entry.Host) || entry.Port is <= 0 or > 65535)
-                return null;
+            if (entry is null) return null;
 
-            return entry;
+            entry.Name = Str(p, "name");
+            entry.Host = Str(p, "server");
+            entry.Port = Int(p, "port");
+            return string.IsNullOrWhiteSpace(entry.Host) || entry.Port is <= 0 or > 65535 ? null : entry;
         }
 
         private static ServerEntry? MapSocks5(YamlMappingNode p)
@@ -91,10 +91,7 @@ namespace XrayUI.Services
 
             return new ServerEntry
             {
-                Name       = Str(p, "name"),
                 Protocol   = "socks",
-                Host       = Str(p, "server"),
-                Port       = Int(p, "port"),
                 Username   = Str(p, "username"),
                 Password   = Str(p, "password"),
                 Network    = "tcp",
@@ -110,10 +107,7 @@ namespace XrayUI.Services
 
             return new ServerEntry
             {
-                Name       = Str(p, "name"),
                 Protocol   = "ss",
-                Host       = Str(p, "server"),
-                Port       = Int(p, "port"),
                 Encryption = Str(p, "cipher"),
                 Password   = Str(p, "password"),
                 Network    = "tcp",
@@ -126,10 +120,7 @@ namespace XrayUI.Services
             bool tls = Bool(p, "tls");
             return new ServerEntry
             {
-                Name          = Str(p, "name"),
                 Protocol      = "vmess",
-                Host          = Str(p, "server"),
-                Port          = Int(p, "port"),
                 Uuid          = Str(p, "uuid"),
                 AlterId       = Int(p, "alterId"),
                 Network       = t.network,
@@ -148,17 +139,14 @@ namespace XrayUI.Services
         {
             if (Transport(p) is not { } t) return null;
             var reality = Map(p, "reality-opts");
-            var publicKey = reality is null ? string.Empty : Str(reality, "public-key");
+            var publicKey = Str(reality, "public-key");
             // The core refuses REALITY without its public key, so such a row is unusable.
             if (reality is not null && string.IsNullOrWhiteSpace(publicKey)) return null;
             bool tls = Bool(p, "tls");
             string security = reality is not null ? "reality" : tls ? "tls" : "none";
             return new ServerEntry
             {
-                Name          = Str(p, "name"),
                 Protocol      = "vless",
-                Host          = Str(p, "server"),
-                Port          = Int(p, "port"),
                 Uuid          = Str(p, "uuid"),
                 Network       = t.network,
                 Security      = security,
@@ -168,14 +156,12 @@ namespace XrayUI.Services
                 // REALITY authenticates by public key and has no tlsSettings to pin in.
                 PinnedPeerCertSha256 = security == "tls" ? CertPin(p) : string.Empty,
                 PublicKey     = publicKey,
-                ShortId       = reality is null ? string.Empty : Str(reality, "short-id"),
-                SpiderX       = reality is null ? string.Empty : Str(reality, "spider-x"),
+                ShortId       = Str(reality, "short-id"),
+                SpiderX       = Str(reality, "spider-x"),
                 Path          = t.path,
                 WsHost        = t.wsHost,
                 Flow          = Str(p, "flow"),
-                Encryption    = security == "reality" ? "Reality"
-                              : security == "tls"     ? "TLS"
-                                                      : "None",
+                Encryption    = ServerEntry.GetEncryptionLabel(security),
             };
         }
 
@@ -187,10 +173,7 @@ namespace XrayUI.Services
             if (string.IsNullOrEmpty(password)) return null;
             return new ServerEntry
             {
-                Name          = Str(p, "name"),
                 Protocol      = "trojan",
-                Host          = Str(p, "server"),
-                Port          = Int(p, "port"),
                 Password      = password,
                 Network       = t.network,
                 Security      = "tls",
@@ -206,10 +189,7 @@ namespace XrayUI.Services
 
         private static ServerEntry MapHysteria2(YamlMappingNode p) => new()
         {
-            Name          = Str(p, "name"),
             Protocol      = "hysteria2",
-            Host          = Str(p, "server"),
-            Port          = Int(p, "port"),
             Password      = Str(p, "password"),
             Network       = "udp",
             Security      = "tls",
@@ -258,10 +238,7 @@ namespace XrayUI.Services
             if (string.IsNullOrEmpty(password)) return null;
             return new ServerEntry
             {
-                Name          = Str(p, "name"),
                 Protocol      = "anytls",
-                Host          = Str(p, "server"),
-                Port          = Int(p, "port"),
                 Password      = password,
                 Network       = "tcp",
                 Security      = "tls",
@@ -279,18 +256,12 @@ namespace XrayUI.Services
         {
             var privateKey = Str(p, "private-key");
             var publicKey  = Str(p, "public-key");
-            var server     = Str(p, "server");
-            if (string.IsNullOrWhiteSpace(privateKey)
-                || string.IsNullOrWhiteSpace(publicKey)
-                || string.IsNullOrWhiteSpace(server))
+            if (string.IsNullOrWhiteSpace(privateKey) || string.IsNullOrWhiteSpace(publicKey))
                 return null;
 
             return new ServerEntry
             {
-                Name           = Str(p, "name"),
                 Protocol       = "wireguard",
-                Host           = server,
-                Port           = Int(p, "port"),
                 WgPrivateKey   = privateKey,
                 WgPublicKey    = publicKey,
                 WgPreSharedKey = Str(p, "pre-shared-key", Str(p, "preshared-key")),
@@ -304,7 +275,7 @@ namespace XrayUI.Services
         // Clash gives local tunnel IPs as bare `ip` / `ipv6`; xray's settings.address wants CIDRs.
         private static string WireguardLocalAddress(YamlMappingNode p)
         {
-            var parts = new List<string>(2);
+            List<string> parts = [with(capacity: 2)];
             AddCidr(parts, Str(p, "ip"), "/32");
             AddCidr(parts, Str(p, "ipv6"), "/128");
             return string.Join(",", parts);
@@ -337,39 +308,18 @@ namespace XrayUI.Services
         // for (h2/http/kcp/quic/…) so the caller skips the node rather than importing an
         // unconnectable one. Note grpc's service name lives in grpc-opts (not ws-opts) and, like
         // ws's path, is carried on ServerEntry.Path (see XrayConfigBuilder.BuildStreamSettings).
-        private static (string network, string path, string wsHost)? Transport(YamlMappingNode p)
-        {
-            switch (Str(p, "network", "tcp").ToLowerInvariant())
+        private static (string network, string path, string wsHost)? Transport(YamlMappingNode p) =>
+            Str(p, "network", "tcp").ToLowerInvariant() switch
             {
-                case "tcp":
-                    return ("tcp", string.Empty, string.Empty);
-                case "ws":
-                {
-                    var (wsPath, wsHost) = WsOpts(p);
-                    return ("ws", wsPath, wsHost);
-                }
-                case "grpc":
-                {
-                    var grpc = Map(p, "grpc-opts");
-                    var serviceName = grpc is null ? string.Empty : Str(grpc, "grpc-service-name");
-                    return ("grpc", serviceName, string.Empty);
-                }
-                default:
-                    return null;
-            }
-        }
+                "tcp" => ("tcp", string.Empty, string.Empty),
+                "ws" => WsOpts(Map(p, "ws-opts")),
+                "grpc" => ("grpc", Str(Map(p, "grpc-opts"), "grpc-service-name"), string.Empty),
+                _ => null,
+            };
 
         // ws-opts: { path, headers: { Host } }
-        private static (string path, string wsHost) WsOpts(YamlMappingNode p)
-        {
-            var ws = Map(p, "ws-opts");
-            if (ws is null)
-                return (string.Empty, string.Empty);
-
-            var headers = Map(ws, "headers");
-            var host = headers is null ? string.Empty : Str(headers, "Host");
-            return (Str(ws, "path"), host);
-        }
+        private static (string, string, string) WsOpts(YamlMappingNode? ws) =>
+            ("ws", Str(ws, "path"), Str(Map(ws, "headers"), "Host"));
 
         // Clash spells the certificate pin `fingerprint` (a SHA-256 digest); `client-fingerprint`
         // is the unrelated uTLS fingerprint that maps to ServerEntry.Fingerprint. A browser name
@@ -382,23 +332,25 @@ namespace XrayUI.Services
             return UtlsFingerprintNames.Contains(pin.Trim()) ? string.Empty : pin;
         }
 
-        private static readonly HashSet<string> UtlsFingerprintNames = new(StringComparer.OrdinalIgnoreCase)
-        {
+        private static readonly HashSet<string> UtlsFingerprintNames =
+        [
+            with(StringComparer.OrdinalIgnoreCase),
             "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized",
-        };
+        ];
 
         // ── YAML DOM accessors (case-insensitive keys, no reflection) ──────────
 
-        private static YamlNode? Child(YamlMappingNode map, string key)
+        private static YamlNode? Child(YamlMappingNode? map, string key)
         {
-            foreach (var kv in map.Children)
-                if (kv.Key is YamlScalarNode s &&
-                    string.Equals(s.Value, key, StringComparison.OrdinalIgnoreCase))
-                    return kv.Value;
+            if (map is null) return null;
+
+            foreach (var (name, value) in map.Children)
+                if (name is YamlScalarNode scalar && string.Equals(scalar.Value, key, StringComparison.OrdinalIgnoreCase))
+                    return value;
             return null;
         }
 
-        private static string Str(YamlMappingNode map, string key, string def = "")
+        private static string Str(YamlMappingNode? map, string key, string def = "")
             => Child(map, key) is YamlScalarNode { Value: { } v } ? v : def;
 
         private static int Int(YamlMappingNode map, string key, int def = 0)
@@ -424,7 +376,7 @@ namespace XrayUI.Services
             return value || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("f", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static YamlMappingNode? Map(YamlMappingNode map, string key)
+        private static YamlMappingNode? Map(YamlMappingNode? map, string key)
             => Child(map, key) as YamlMappingNode;
     }
 

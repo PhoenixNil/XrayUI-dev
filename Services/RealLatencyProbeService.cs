@@ -21,11 +21,8 @@ namespace XrayUI.Services
     /// A chain is measured through both hops (its exit hop dialing through its entry hop, as the
     /// live config builds it), so its number is the full chain's round trip.
     /// </summary>
-    public sealed class RealLatencyProbeService
+    public sealed class RealLatencyProbeService(SettingsService settings, TunService tunService)
     {
-        private readonly SettingsService _settings;
-        private readonly TunService _tunService;
-
         /// <summary>
         /// Live "a TUN session currently owns the default route" check, wired by the composition
         /// root (same callback pattern as ControlPanelViewModel.GetSelectedServer). Preferred over
@@ -33,12 +30,6 @@ namespace XrayUI.Services
         /// survive a crash as a stale true.
         /// </summary>
         public Func<bool> IsTunActive { get; set; } = () => false;
-
-        public RealLatencyProbeService(SettingsService settings, TunService tunService)
-        {
-            _settings = settings;
-            _tunService = tunService;
-        }
 
         // HTTPS on purpose. Some CDN/Worker-fronted nodes never relay plaintext HTTP to a domain
         // target (and SOCKS5 here hands the core the hostname, not an IP), so the http:// form of
@@ -138,7 +129,7 @@ namespace XrayUI.Services
 
             // Resolve against the live collection on the UI thread. Edits and subscription
             // refreshes can mutate the same entries while the worker is building its config.
-            var entries = new List<SpeedtestNode>(servers.Count);
+            List<SpeedtestNode> entries = [with(capacity: servers.Count)];
             foreach (var s in servers)
             {
                 ct.ThrowIfCancellationRequested();
@@ -165,9 +156,9 @@ namespace XrayUI.Services
 
             // A cached settings read completes synchronously. Explicitly hand off the whole
             // run so even the first port allocation and config build are off the dispatcher.
-            var settings = await _settings.LoadSettingsAsync();
+            var current = await settings.LoadSettingsAsync();
             var tunActive = IsTunActive();
-            var configuredInterface = settings.TunOutboundInterface;
+            var configuredInterface = current.TunOutboundInterface;
             await Task.Run(() => RunCoreAsync(entries, tunActive, configuredInterface, Report, ct), ct);
         }
 
@@ -184,7 +175,7 @@ namespace XrayUI.Services
             {
                 // The live core's TUN routing does not protect the separate test core.
                 var outboundInterface = tunActive
-                    ? _tunService.ResolveOutboundInterface(configuredInterface)
+                    ? tunService.ResolveOutboundInterface(configuredInterface)
                     : null;
                 Debug.WriteLine($"[RealLatencyProbe] 测速出口网卡: {outboundInterface ?? "系统默认路由"}");
 
@@ -244,7 +235,7 @@ namespace XrayUI.Services
 
                 // Probe each server through its own socks port (capped concurrency).
                 using var throttle = new SemaphoreSlim(MaxConcurrency);
-                var tasks = new List<Task>(entries.Count);
+                List<Task> tasks = [with(capacity: entries.Count)];
                 foreach (var e in entries)
                     tasks.Add(ProbeOneAsync(e.Server, e.Port, throttle, report, ct));
 

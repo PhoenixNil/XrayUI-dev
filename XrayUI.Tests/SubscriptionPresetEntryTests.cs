@@ -1,5 +1,6 @@
 using System.Text.Json;
 using XrayUI.Models;
+using XrayUI.Services;
 
 namespace XrayUI.Tests
 {
@@ -25,7 +26,7 @@ namespace XrayUI.Tests
             };
 
             var presetEntry = SubscriptionPresetEntry.FromSubscription(source);
-            var json = JsonSerializer.Serialize(presetEntry);
+            var json = JsonSerializer.Serialize(presetEntry, AppJsonSerializerContext.Default.SubscriptionPresetEntry);
 
             Assert.Equal("subscription-id", presetEntry.Id);
             Assert.Equal("Provider", presetEntry.Name);
@@ -43,7 +44,7 @@ namespace XrayUI.Tests
         [Fact]
         public void Import_IgnoresRuntimeFieldsFromOlderPreset()
         {
-            var presetEntry = JsonSerializer.Deserialize<SubscriptionPresetEntry>(
+            var presetEntry = JsonSerializer.Deserialize(
                 """
                 {
                   "Id": "legacy-id",
@@ -58,7 +59,7 @@ namespace XrayUI.Tests
                   "AutoRefreshIntervalMinutes": 60,
                   "LastRefreshAttempt": "2026-07-26T11:00:00+00:00"
                 }
-                """);
+                """, AppJsonSerializerContext.Default.SubscriptionPresetEntry);
 
             Assert.NotNull(presetEntry);
 

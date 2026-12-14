@@ -162,7 +162,7 @@ namespace XrayUI.Services
         /// </summary>
         public static byte[] EncodeTestRouteRequest(RouteTestTarget target, string? inboundTag)
         {
-            var context = new List<byte>();
+            List<byte> context = [];
             if (!string.IsNullOrEmpty(inboundTag))
                 WriteString(context, CtxInboundTag, inboundTag);
             WriteVarintField(context, CtxNetwork, NetworkTcp);
@@ -172,7 +172,7 @@ namespace XrayUI.Services
             if (!string.IsNullOrEmpty(target.Domain))
                 WriteString(context, CtxTargetDomain, target.Domain);
 
-            var message = new List<byte>();
+            List<byte> message = [];
             WriteBytes(message, ReqRoutingContext, CollectionsMarshal.AsSpan(context));
             WriteString(message, ReqFieldSelectors, "outbound");
 

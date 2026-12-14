@@ -568,25 +568,13 @@ namespace XrayUI.ViewModels
 
         private void UpdateActiveServer(ServerEntry? server)
         {
-            var previous = _activeServer;
-            if (ReferenceEquals(previous, server))
-            {
-                _activeLatencyText = server is not null ? ServerDetail.LatencyText : string.Empty;
-                ServerDetail.ActiveServer = server;
-                if (server is not null)
-                    server.IsActive = true;
-                return;
-            }
-
-            if (previous is not null)
-                previous.IsActive = false;
+            if (!ReferenceEquals(_activeServer, server))
+                _activeServer?.IsActive = false;
 
             _activeServer = server;
             _activeLatencyText = server is not null ? ServerDetail.LatencyText : string.Empty;
             ServerDetail.ActiveServer = server;
-
-            if (server is not null)
-                server.IsActive = true;
+            server?.IsActive = true;
         }
 
         private void ClearActiveServerFlags()

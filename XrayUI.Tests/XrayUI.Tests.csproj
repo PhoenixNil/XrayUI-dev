@@ -8,6 +8,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
@@ -29,6 +30,12 @@
          LocalizationStubs.cs) or keep the new dependency out of parser-layer
          code. -->
     <Compile Include="..\Helpers\AppVersion.cs" Link="Prod\Helpers\AppVersion.cs" />
+    <!-- Exercise the same source-generated JSON metadata used in Native AOT builds. -->
+    <Compile Include="..\Services\AppJsonSerializerContext.cs" Link="Prod\Services\AppJsonSerializerContext.cs" />
+    <Compile Include="..\Models\AppSettings.cs" Link="Prod\Models\AppSettings.cs" />
+    <Compile Include="..\Models\CustomRoutingRule.cs" Link="Prod\Models\CustomRoutingRule.cs" />
+    <Compile Include="..\Models\PresetSettings.cs" Link="Prod\Models\PresetSettings.cs" />
+    <Compile Include="..\Models\UpdateInfo.cs" Link="Prod\Models\UpdateInfo.cs" />
     <Compile Include="..\Models\ServerEntry.cs" Link="Prod\Models\ServerEntry.cs" />
     <Compile Include="..\Services\SpeedtestNode.cs" Link="Prod\Services\SpeedtestNode.cs" />
     <Compile Include="..\ViewModels\ServerListRows.cs" Link="Prod\ViewModels\ServerListRows.cs" />
@@ -38,6 +45,7 @@
     <Compile Include="..\Models\SubscriptionRefreshSchedule.cs" Link="Prod\Models\SubscriptionRefreshSchedule.cs" />
     <Compile Include="..\Models\ChangelogFeed.cs" Link="Prod\Models\ChangelogFeed.cs" />
     <Compile Include="..\Services\ChangelogSelector.cs" Link="Prod\Services\ChangelogSelector.cs" />
+    <Compile Include="..\Services\GeminiResponse.cs" Link="Prod\Services\GeminiResponse.cs" />
     <Compile Include="..\Services\NodeLinkParser.cs" Link="Prod\Services\NodeLinkParser.cs" />
     <Compile Include="..\Services\SystemProxyOwnership.cs" Link="Prod\Services\SystemProxyOwnership.cs" />
     <Compile Include="..\Services\NodeLinkSerializer.cs" Link="Prod\Services\NodeLinkSerializer.cs" />
@@ -45,10 +53,14 @@
     <Compile Include="..\Services\SubscriptionParser.cs" Link="Prod\Services\SubscriptionParser.cs" />
     <Compile Include="..\Services\CustomRuleValueParser.cs" Link="Prod\Services\CustomRuleValueParser.cs" />
     <Compile Include="..\Services\XrayConfigConstants.cs" Link="Prod\Services\XrayConfigConstants.cs" />
+    <Compile Include="..\Services\XrayConfigBuilder.cs" Link="Prod\Services\XrayConfigBuilder.cs" />
+    <Compile Include="..\Services\LogMaskAddress.cs" Link="Prod\Services\LogMaskAddress.cs" />
+    <Compile Include="..\Services\XrayLogLevel.cs" Link="Prod\Services\XrayLogLevel.cs" />
     <Compile Include="..\Services\XrayInboundSniffing.cs" Link="Prod\Services\XrayInboundSniffing.cs" />
     <Compile Include="..\Services\ConfigProfileJson.cs" Link="Prod\Services\ConfigProfileJson.cs" />
     <!-- Exercise editor transitions with test doubles for storage, dialogs and WinUI types. -->
     <Compile Include="..\ViewModels\ConfigProfileViewModel.cs" Link="Prod\ViewModels\ConfigProfileViewModel.cs" />
+    <Compile Include="..\ViewModels\ManageSubscriptionsViewModel.cs" Link="Prod\ViewModels\ManageSubscriptionsViewModel.cs" />
     <Compile Include="..\Services\LogLineParser.cs" Link="Prod\Services\LogLineParser.cs" />
     <Compile Include="..\Services\XhttpSettings.cs" Link="Prod\Services\XhttpSettings.cs" />
     <Compile Include="..\Services\EchSettings.cs" Link="Prod\Services\EchSettings.cs" />

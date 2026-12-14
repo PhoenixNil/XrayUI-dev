@@ -112,7 +112,7 @@ namespace XrayUI.Services
         public static ConfigProfileResult Validate(string? json, bool tunSlot)
         {
             if (string.IsNullOrWhiteSpace(json))
-                return new ConfigProfileResult(null, ConfigProfileError.Empty);
+                return new(null, ConfigProfileError.Empty);
 
             JsonNode? node;
             try
@@ -130,25 +130,25 @@ namespace XrayUI.Services
             }
             catch (Exception ex) when (ex is JsonException or ArgumentException)
             {
-                return new ConfigProfileResult(null, ConfigProfileError.InvalidJson, Detail: ex.Message);
+                return new(null, ConfigProfileError.InvalidJson, Detail: ex.Message);
             }
 
             if (node is not JsonObject config)
-                return new ConfigProfileResult(null, ConfigProfileError.RootMustBeObject);
+                return new(null, ConfigProfileError.RootMustBeObject);
 
             if (config.ContainsKey(OutboundsKey))
-                return new ConfigProfileResult(null, ConfigProfileError.OutboundsNotAllowed);
+                return new(null, ConfigProfileError.OutboundsNotAllowed);
 
-            if (config[InboundsKey] is not JsonArray inbounds || inbounds.Count == 0)
-                return new ConfigProfileResult(null, ConfigProfileError.InboundsMissing);
+            if (config[InboundsKey] is not JsonArray { Count: > 0 } inbounds)
+                return new(null, ConfigProfileError.InboundsMissing);
 
             var tun = FindTunInbound(inbounds);
 
             if (tunSlot && tun is null)
-                return new ConfigProfileResult(null, ConfigProfileError.TunInboundMissing);
+                return new(null, ConfigProfileError.TunInboundMissing);
 
             if (!tunSlot && tun is not null)
-                return new ConfigProfileResult(null, ConfigProfileError.TunInboundNotAllowed);
+                return new(null, ConfigProfileError.TunInboundNotAllowed);
 
             var warnings = ConfigProfileWarning.None;
 
@@ -159,9 +159,9 @@ namespace XrayUI.Services
                 // TunService hardcodes this alias in its netsh route/DNS cleanup commands, so a
                 // different name leaves stale routes behind after a disconnect with no error.
                 if (AsString(tunSettings?["name"]) != XrayConfigConstants.TunInterfaceName)
-                    return new ConfigProfileResult(null, ConfigProfileError.TunInterfaceNameMismatch);
+                    return new(null, ConfigProfileError.TunInterfaceNameMismatch);
 
-                if (tunSettings?["autoSystemRoutingTable"] is not JsonArray routes || routes.Count == 0)
+                if (tunSettings?["autoSystemRoutingTable"] is not JsonArray { Count: > 0 })
                     warnings |= ConfigProfileWarning.NoAutoSystemRouting;
             }
             else if (FindSystemProxyPort(inbounds) is null)
@@ -174,7 +174,7 @@ namespace XrayUI.Services
             if (HasUnknownOutboundTag(config))
                 warnings |= ConfigProfileWarning.UnknownOutboundTag;
 
-            return new ConfigProfileResult(config, ConfigProfileError.None, warnings);
+            return new(config, ConfigProfileError.None, warnings);
         }
 
         /// <summary>
@@ -214,7 +214,7 @@ namespace XrayUI.Services
             if (config[RoutingKey] is not JsonObject routing) return false;
             if (routing["rules"] is not JsonArray rules) return false;
 
-            var known = new HashSet<string>(InjectedOutboundTags, StringComparer.Ordinal);
+            HashSet<string> known = [with(StringComparer.Ordinal), .. InjectedOutboundTags];
 
             // A rule may target a balancer the profile declares itself instead of an outbound.
             if (routing["balancers"] is JsonArray balancers)

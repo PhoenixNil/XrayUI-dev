@@ -32,30 +32,30 @@ namespace XrayUI.Models
         public int LocalMixedPort { get; set; } = 16890;
         /// <summary>When true, the local socks/http inbound listens on 0.0.0.0 instead of
         /// 127.0.0.1 so other devices on the LAN can use this machine as a proxy.</summary>
-        public bool AllowLanConnections { get; set; } = false;
+        public bool AllowLanConnections { get; set; }
         /// <summary>"smart" | "global"</summary>
         public string RoutingMode { get; set; } = "smart";
         /// <summary>Domestic region treated as direct in smart routing: "cn" | "ru" | "ir".
         /// Maps to geosite/geoip tokens in <see cref="XrayUI.Services.XrayConfigBuilder"/>.</summary>
         public string RoutingRegion { get; set; } = "cn";
         /// <summary>Whether TUN mode is enabled.</summary>
-        public bool IsTunMode { get; set; } = false;
+        public bool IsTunMode { get; set; }
         public string? LastTunServerHost { get; set; }
         public int TunMtu { get; set; } = XrayConfigConstants.TunMtuDefault;
         public string TunOutboundInterface { get; set; } = XrayConfigConstants.TunOutboundInterfaceAuto;
         /// <summary>Route IPv6 (::/0) through the TUN adapter too. Opt-in; off by default to avoid
         /// IPv6 leak / Happy-Eyeballs stalls on IPv4-only networks.</summary>
-        public bool TunIpv6Enabled { get; set; } = false;
+        public bool TunIpv6Enabled { get; set; }
         /// <summary>Have the core add Windows Filtering Platform filters that keep other
         /// programs' DNS, and the IP version the TUN does not route, from leaving outside the
         /// TUN (autoSystemWfpBlockLeak "dns" + "misconfigtun"). Opt-in: the filters also cut off
         /// other VPNs' DNS, VM NAT name resolution and captive-portal sign-in while TUN is up.</summary>
-        public bool TunLeakGuardEnabled { get; set; } = false;
-        public bool IsStartupEnabled { get; set; } = false;
-        public bool IsAutoConnect    { get; set; } = false;
+        public bool TunLeakGuardEnabled { get; set; }
+        public bool IsStartupEnabled { get; set; }
+        public bool IsAutoConnect    { get; set; }
         /// <summary>Auto-connect when the user opens the app by hand (not boot, jump list or
         /// TUN relaunch). Independent of <see cref="IsAutoConnect"/>.</summary>
-        public bool IsAutoConnectOnOpen { get; set; } = false;
+        public bool IsAutoConnectOnOpen { get; set; }
         /// <summary>Either auto-connect flag needs <see cref="LastAutoConnectServerId"/> kept current.</summary>
         [JsonIgnore]
         public bool WantsAutoConnectTarget => IsAutoConnect || IsAutoConnectOnOpen;
@@ -73,7 +73,7 @@ namespace XrayUI.Models
         public string LogMaskAddress { get; set; } = string.Empty;
         /// <summary>Legacy verbose toggle (true → "info", false → "warning"). SettingsService
         /// migrates this into <see cref="XrayLogLevel"/> on load; not read anywhere else.</summary>
-        public bool VerboseXrayLog { get; set; } = false;
+        public bool VerboseXrayLog { get; set; }
         /// <summary>"debug" | "info" | "warning". Populated from the legacy
         /// <see cref="VerboseXrayLog"/> bool by SettingsService.LoadSettingsAsync if unset, so
         /// other readers can treat null as "not yet migrated" rather than re-deriving the
@@ -82,7 +82,7 @@ namespace XrayUI.Models
         /// connection.</summary>
         public string? XrayLogLevel { get; set; }
         /// <summary>Enable Xray's per-query DNS resolution log (log.dnsLog).</summary>
-        public bool DnsLog { get; set; } = false;
+        public bool DnsLog { get; set; }
 
         // ── Internationalization ──────────────────────────────────────────────
         /// <summary>BCP-47 tag from <see cref="XrayUI.Helpers.LanguageHelper.SupportedLanguages"/>, or null to follow system.</summary>
@@ -102,7 +102,7 @@ namespace XrayUI.Models
         public bool ShowAiUnlockInDetails { get; set; } = true;
         public bool ShowGroupInDetails { get; set; } = true;
         /// <summary>Expand the server-list filter bar when the app starts.</summary>
-        public bool OpenServerFilterPanelOnStartup { get; set; } = false;
+        public bool OpenServerFilterPanelOnStartup { get; set; }
 
         // ── Global hotkeys ────────────────────────────────────────────────────
         // No separate enabled flag — a hotkey is active whenever a combo is assigned, matching
@@ -123,7 +123,7 @@ namespace XrayUI.Models
         public string DnsQueryStrategy { get; set; } = "UseIPv4";
         public bool DnsCacheEnabled { get; set; } = true;
         /// <summary>Enable xray FakeDNS. Only takes effect when IsTunMode is true.</summary>
-        public bool FakeDnsEnabled { get; set; } = false;
+        public bool FakeDnsEnabled { get; set; }
 
         // ── Custom routing rules ──────────────────────────────────────────────
         /// <summary>User-defined routing rules. Applied only when RoutingMode == "smart".</summary>

@@ -29,8 +29,7 @@ namespace XrayUI.Helpers
         public static void ApplyTheme(ElementTheme theme)
         {
             _currentTheme = theme;
-            if (RootElement != null)
-                RootElement.RequestedTheme = theme;
+            RootElement?.RequestedTheme = theme;
 
             ThemeChanged?.Invoke(theme);
         }

@@ -20,19 +20,10 @@ namespace XrayUI.Services
         public int? Milliseconds { get; init; }
     }
 
-    public sealed class LatencyProbeService
+    public sealed class LatencyProbeService(
+        TcpConnectProbeService tcpConnectProbe,
+        PingProbeService pingProbe)
     {
-        private readonly TcpConnectProbeService _tcpConnectProbe;
-        private readonly PingProbeService _pingProbe;
-
-        public LatencyProbeService(
-            TcpConnectProbeService tcpConnectProbe,
-            PingProbeService pingProbe)
-        {
-            _tcpConnectProbe = tcpConnectProbe;
-            _pingProbe = pingProbe;
-        }
-
         /// <param name="availableServers">The whole server list, read during this call. A chain
         /// is probed at its entry hop, the first connection it makes, resolved from this list.</param>
         public Task<LatencyProbeResult> ProbeAsync(
@@ -43,12 +34,7 @@ namespace XrayUI.Services
         {
             if (server is null
                 || !XrayConfigBuilder.TryResolveHops(server, availableServers, out _, out var chainEntry))
-            {
-                return Task.FromResult(new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                });
-            }
+                return Task.FromResult(new LatencyProbeResult { Status = LatencyProbeStatus.Failed });
 
             var target = chainEntry ?? server;
 
@@ -59,8 +45,8 @@ namespace XrayUI.Services
                 || string.Equals(target.Protocol, "wireguard", StringComparison.OrdinalIgnoreCase);
 
             return isUdpEndpoint
-                ? _pingProbe.ProbeAsync(target.Host, timeout, cancellationToken)
-                : _tcpConnectProbe.ProbeAsync(target.Host, target.Port, timeout, cancellationToken);
+                ? pingProbe.ProbeAsync(target.Host, timeout, cancellationToken)
+                : tcpConnectProbe.ProbeAsync(target.Host, target.Port, timeout, cancellationToken);
         }
     }
 }

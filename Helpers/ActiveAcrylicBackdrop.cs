@@ -53,8 +53,7 @@ namespace XrayUI.Helpers
         /// <summary>Re-reads the theme for a window whose content theme changed while hidden.</summary>
         public void SyncTheme(ElementTheme? actualTheme)
         {
-            if (_configuration is not null)
-                _configuration.Theme = ToBackdropTheme(actualTheme);
+            _configuration?.Theme = ToBackdropTheme(actualTheme);
         }
 
         private static SystemBackdropTheme ToBackdropTheme(ElementTheme? theme) => theme switch
