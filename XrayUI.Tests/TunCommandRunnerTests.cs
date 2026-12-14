@@ -11,10 +11,10 @@ namespace XrayUI.Tests
         [InlineData(-1)]
         public void Run_EarlierFailureSurvivesLaterSuccess(int failedExitCode)
         {
-            var log = new List<string>();
+            List<string> log = [];
             var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
             var succeeded = TunCommandRunner.Run(
-                new[] { $"{cmd} /d /c exit /b {failedExitCode}", "echo continued-after-failure" }, false, log.Add);
+                [$"{cmd} /d /c exit /b {failedExitCode}", "echo continued-after-failure"], false, log.Add);
 
             Assert.False(succeeded);
             Assert.Contains(log, line => line.Contains("continued-after-failure"));
@@ -24,11 +24,11 @@ namespace XrayUI.Tests
         [Fact]
         public void Run_CapturesBothStreamsBeyondPipeCapacity()
         {
-            var log = new List<string>();
-            var succeeded = TunCommandRunner.Run(new[]
-            {
+            List<string> log = [];
+            var succeeded = TunCommandRunner.Run(
+            [
                 "for /L %i in (1,1,2500) do @(echo stdout-%i & echo stderr-%i 1>&2)",
-            }, false, log.Add);
+            ], false, log.Add);
 
             Assert.True(succeeded);
             Assert.Contains(log, line => line.Contains("stdout-2500"));
@@ -44,7 +44,7 @@ namespace XrayUI.Tests
             var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
             var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
             var run = Task.Run(() => TunCommandRunner.Run(
-                new[] { $"{powershell} -NoProfile -NonInteractive -EncodedCommand {encoded}" }, false, _ => { }),
+                [$"{powershell} -NoProfile -NonInteractive -EncodedCommand {encoded}"], false, _ => { }),
                 TestContext.Current.CancellationToken);
             var childId = 0;
             try
@@ -79,7 +79,7 @@ namespace XrayUI.Tests
                 SynchronizationContext.SetSynchronizationContext(new UnpumpedContext());
                 try
                 {
-                    completion.SetResult(TunCommandRunner.Run(new[] { "echo shutdown-cleanup" }, false, _ => { }));
+                    completion.SetResult(TunCommandRunner.Run(["echo shutdown-cleanup"], false, _ => { }));
                 }
                 catch (Exception ex)
                 {

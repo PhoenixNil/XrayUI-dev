@@ -38,7 +38,7 @@ namespace XrayUI.Views
         private volatile bool _dirty;
         private int _linesReceivedSinceFlush; // Background-thread increments; UI thread reads + clears.
         private int _prevBufferCount;
-        private IReadOnlyList<string> _renderedLines = Array.Empty<string>();
+        private IReadOnlyList<string> _renderedLines = [];
 
         // Timestamp brush, re-resolved (with a full re-render) when the theme changes.
         private Brush _timestampBrush = null!;

@@ -685,8 +685,7 @@ namespace XrayUI
                     _trayShowsRunning = running;
                     ApplyConnectionIcon(running);
                 }
-                if (_trayIcon is not null)
-                    _trayIcon.Tooltip = ViewModel.TrayTooltip;
+                _trayIcon?.Tooltip = ViewModel.TrayTooltip;
                 return;
             }
 

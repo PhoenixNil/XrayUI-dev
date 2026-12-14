@@ -1,23 +1,14 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using XrayUI.Models;
 
 namespace XrayUI.Services
 {
-    public class InitialImportService
+    public class InitialImportService(SettingsService settings)
     {
-        private readonly SettingsService _settings;
-
-        public InitialImportService(SettingsService settings)
-        {
-            _settings = settings;
-        }
-
         public async Task ImportAsync()
         {
             if (!Directory.Exists(PresetPaths.Dir))
@@ -25,7 +16,7 @@ namespace XrayUI.Services
 
             try
             {
-                if ((await _settings.LoadSettingsAsync().ConfigureAwait(false)).SkipInitialImport)
+                if ((await settings.LoadSettingsAsync().ConfigureAwait(false)).SkipInitialImport)
                     return;
 
                 await TryImportServersAsync().ConfigureAwait(false);
@@ -58,19 +49,19 @@ namespace XrayUI.Services
             if (!File.Exists(PresetPaths.ServersFile))
                 return;
 
-            var existing = await _settings.LoadServersAsync().ConfigureAwait(false);
+            var existing = await settings.LoadServersAsync().ConfigureAwait(false);
             if (existing.Count > 0)
                 return;
 
             var preset = await PresetReader.ReadJsonAsync(
                 PresetPaths.ServersFile,
                 AppJsonSerializerContext.Default.ListServerEntry,
-                static () => new List<ServerEntry>(),
+                static () => [],
                 "InitialImport").ConfigureAwait(false);
             if (preset.Count == 0)
                 return;
 
-            await _settings.SaveServersAsync(preset).ConfigureAwait(false);
+            await settings.SaveServersAsync(preset).ConfigureAwait(false);
             Debug.WriteLine($"[InitialImport] Imported {preset.Count} servers.");
         }
 
@@ -85,39 +76,36 @@ namespace XrayUI.Services
                 static () => new PresetSettings(),
                 "InitialImport").ConfigureAwait(false);
 
-            var hasSubscriptions = preset.Subscriptions is { Count: > 0 };
-            var hasRules = preset.CustomRules is { Count: > 0 };
-            var hasAdvancedRouting = preset.AdvancedRouting is not null;
-            if (!hasSubscriptions && !hasRules && !hasAdvancedRouting)
+            if (preset.Subscriptions is not { Count: > 0 }
+                && preset.CustomRules is not { Count: > 0 }
+                && preset.AdvancedRouting is null)
                 return;
 
-            var target = await _settings.LoadSettingsAsync().ConfigureAwait(false);
+            var target = await settings.LoadSettingsAsync().ConfigureAwait(false);
             var changed = false;
 
-            if (hasSubscriptions && (target.Subscriptions?.Count ?? 0) == 0)
+            if (target.Subscriptions is not { Count: > 0 } && preset.Subscriptions is { Count: > 0 } subscriptions)
             {
-                target.Subscriptions = preset.Subscriptions!
-                    .Select(subscription => subscription.ToSubscription())
-                    .ToList();
+                target.Subscriptions = subscriptions.ConvertAll(static sub => sub.ToSubscription());
                 changed = true;
             }
 
-            if (hasRules && (target.CustomRules?.Count ?? 0) == 0)
+            if (target.CustomRules is not { Count: > 0 } && preset.CustomRules is { Count: > 0 } rules)
             {
-                target.CustomRules = preset.CustomRules!.ToList();
+                target.CustomRules = [.. rules];
                 changed = true;
             }
 
-            if (hasAdvancedRouting && target.AdvancedRouting is null)
+            if (target.AdvancedRouting is null && preset.AdvancedRouting is { } routing)
             {
-                target.AdvancedRouting = preset.AdvancedRouting!.DeepClone() as JsonObject;
+                target.AdvancedRouting = routing.DeepClone() as JsonObject;
                 changed = true;
             }
 
             if (!changed)
                 return;
 
-            await _settings.SaveSettingsAsync(target).ConfigureAwait(false);
+            await settings.SaveSettingsAsync(target).ConfigureAwait(false);
             Debug.WriteLine("[InitialImport] Imported subscriptions/custom rules/advanced routing.");
         }
     }

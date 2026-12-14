@@ -1,6 +1,4 @@
-using System.Reflection;
 using System.Text;
-using System.Text.Json.Serialization;
 using XrayUI.Models;
 using XrayUI.Services;
 
@@ -29,34 +27,17 @@ namespace XrayUI.Tests
             AssertConfigEqual(first, second);
         }
 
-        // Properties that are persisted but are identity/bookkeeping, not
-        // connection config carried by a share link. Anything listed here is a
-        // deliberate, visible exclusion from the round-trip invariant.
-        private static readonly string[] ExcludedProperties =
-        [
-            nameof(ServerEntry.Id) // regenerated per instance on parse
-        ];
-
-        // Compares every writable, non-[JsonIgnore] property, so a future
-        // persisted field is covered automatically the day it is added — if it
-        // must not round-trip, it has to be excluded loudly above. Reflection
-        // is fine here: the test project is not AOT-compiled.
+        // Use the same generated contract as the app. Every writable persisted property
+        // must survive a share link except the ID, which is assigned on import.
         private static void AssertConfigEqual(ServerEntry a, ServerEntry b)
         {
-            var mismatches = new List<string>();
-            foreach (var p in typeof(ServerEntry).GetProperties())
+            foreach (var property in AppJsonSerializerContext.Default.ServerEntry.Properties)
             {
-                if (!p.CanWrite || ExcludedProperties.Contains(p.Name)) continue;
-                if (p.GetCustomAttribute<JsonIgnoreAttribute>() is not null) continue;
+                if (property.Name == nameof(ServerEntry.Id) || property.Set is null || property.Get is not { } get)
+                    continue;
 
-                var va = p.GetValue(a);
-                var vb = p.GetValue(b);
-                if (!Equals(va, vb))
-                    mismatches.Add($"{p.Name}: \"{va}\" != \"{vb}\"");
+                Assert.Equal((property.Name, get(a)), (property.Name, get(b)));
             }
-
-            Assert.True(mismatches.Count == 0,
-                "Round-trip lost fields:\n" + string.Join("\n", mismatches));
         }
 
         [Fact]
@@ -266,6 +247,18 @@ namespace XrayUI.Tests
 
             server.Name = "A #1/50%?";
             Assert.Equal(link + "#A%20%231%2F50%25%3F", NodeLinkSerializer.ToLink(server));
+        }
+
+        [Theory]
+        [InlineData("trojan://p%40ss@example.com:443?type=grpc&serviceName=x%2Fy#A%20B")]
+        [InlineData("anytls://pw@example.com:443?hpkp=ABC&insecure=1")]
+        [InlineData("hysteria2://pw@example.com:443?obfs=salamander&obfs-password=")]
+        [InlineData("vless://id@example.com:443?type=ws&security=tls&path=%2Fws&host=x&encryption=none")]
+        public void ToLink_PreservesQueryOrderAndEscaping(string link)
+        {
+            var server = NodeLinkParser.Parse(link);
+            Assert.NotNull(server);
+            Assert.Equal(link, NodeLinkSerializer.ToLink(server));
         }
 
         [Fact]

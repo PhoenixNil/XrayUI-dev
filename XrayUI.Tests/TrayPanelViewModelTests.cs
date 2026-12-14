@@ -106,7 +106,7 @@ namespace XrayUI.Tests
         {
             using var panel = OpenPicker(1);
             var servers = _main.ServerList.Servers;
-            var sizes = new List<double>();
+            List<double> sizes = [];
             panel.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(panel.PickerVisibleRows))
@@ -187,7 +187,7 @@ namespace XrayUI.Tests
             Assert.Contains(row.LatencyText, row.AccessibleName);
 
             // A realized container forwards the server's latency change to its row bindings.
-            var updates = new List<string?>();
+            List<string?> updates = [];
             row.PropertyChanged += (_, args) => updates.Add(args.PropertyName);
             row.Server.LatencyMs = -1;
             row.NotifyLatencyChanged();

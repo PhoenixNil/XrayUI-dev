@@ -33,11 +33,11 @@ namespace XrayUI.Helpers
 
         public static void LoadFrom(AppSettings s)
         {
-            if (s.ColorSs        is not null) Ss        = ParseHex(s.ColorSs,        Ss);
-            if (s.ColorVless     is not null) Vless     = ParseHex(s.ColorVless,     Vless);
-            if (s.ColorVmess     is not null) Vmess     = ParseHex(s.ColorVmess,     Vmess);
-            if (s.ColorHysteria2 is not null) Hysteria2 = ParseHex(s.ColorHysteria2, Hysteria2);
-            if (s.ColorFallback  is not null) Fallback  = ParseHex(s.ColorFallback,  Fallback);
+            Ss        = ParseHex(s.ColorSs,        Ss);
+            Vless     = ParseHex(s.ColorVless,     Vless);
+            Vmess     = ParseHex(s.ColorVmess,     Vmess);
+            Hysteria2 = ParseHex(s.ColorHysteria2, Hysteria2);
+            Fallback  = ParseHex(s.ColorFallback,  Fallback);
         }
 
         public static void SaveTo(AppSettings s)
@@ -49,13 +49,13 @@ namespace XrayUI.Helpers
             s.ColorFallback  = ToHex(Fallback);
         }
 
-        private static Color ParseHex(string hex, Color fallback)
+        private static Color ParseHex(ReadOnlySpan<char> hex, Color fallback)
         {
-            if (hex.StartsWith('#')) hex = hex[1..];
+            if (hex is ['#', ..]) hex = hex[1..];
             if (hex.Length == 6 &&
-                byte.TryParse(hex[0..2], NumberStyles.HexNumber, null, out var r) &&
+                byte.TryParse(hex[..2], NumberStyles.HexNumber, null, out var r) &&
                 byte.TryParse(hex[2..4], NumberStyles.HexNumber, null, out var g) &&
-                byte.TryParse(hex[4..6], NumberStyles.HexNumber, null, out var b))
+                byte.TryParse(hex[4..], NumberStyles.HexNumber, null, out var b))
             {
                 return Color.FromArgb(255, r, g, b);
             }

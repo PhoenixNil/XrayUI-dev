@@ -5,6 +5,7 @@ namespace XrayUI.Tests;
 
 public class ConfigProfileViewModelTests
 {
+    private const string SavedTunProfile = """{"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xray-tun"}}]}""";
     private readonly SettingsService _settings = new();
     private readonly ConfigProfileStore _profiles = new();
     private readonly ProfileTestDialogs _dialogs = new();
@@ -21,7 +22,7 @@ public class ConfigProfileViewModelTests
     [InlineData(true)]
     public async Task InitialLoad_UsesTheRequestedSlot(bool tunSlot)
     {
-        var requestedSlots = new List<bool>();
+        List<bool> requestedSlots = [];
         _profiles.Read = slot => { requestedSlots.Add(slot); return Task.FromResult<string?>(null); };
         var vm = Create(tunSlot);
 
@@ -29,9 +30,10 @@ public class ConfigProfileViewModelTests
         Assert.False(vm.SaveCommand.CanExecute(null));
         await vm.LoadAsync();
 
-        Assert.Equal(new[] { tunSlot }, requestedSlots);
+        Assert.Equal([tunSlot], requestedSlots);
         Assert.Equal(tunSlot, vm.IsTunSlot);
-        Assert.Equal(tunSlot ? XrayConfigBuilder.TunTemplate : XrayConfigBuilder.ProxyTemplate, vm.EditorText);
+        Assert.True(ConfigProfileJson.Validate(vm.EditorText, tunSlot).IsValid);
+        Assert.Equal(XrayConfigBuilder.BuildProfileTemplate(_settings.Settings, tunSlot), vm.EditorText);
         Assert.True(vm.CanEdit);
         Assert.False(vm.IsDirty);
     }
@@ -46,11 +48,11 @@ public class ConfigProfileViewModelTests
 
         await vm.SwitchSlotAsync(0);
         Assert.False(vm.SaveCommand.CanExecute(null));
-        pending.SetResult(XrayConfigBuilder.TunTemplate);
+        pending.SetResult(SavedTunProfile);
         await load;
 
         Assert.True(vm.IsTunSlot);
-        Assert.Equal(XrayConfigBuilder.TunTemplate, vm.EditorText);
+        Assert.Equal(SavedTunProfile, vm.EditorText);
     }
 
     [Fact]
@@ -64,14 +66,14 @@ public class ConfigProfileViewModelTests
         var switching = vm.SwitchSlotAsync(1);
 
         Assert.False(vm.IsTunSlot);
-        Assert.Equal(XrayConfigBuilder.ProxyTemplate, vm.EditorText);
+        Assert.Equal(XrayConfigBuilder.BuildProfileTemplate(_settings.Settings, false), vm.EditorText);
         Assert.False(vm.CanEdit);
-        pending.SetResult(XrayConfigBuilder.TunTemplate);
+        pending.SetResult(SavedTunProfile);
         await switching;
 
         Assert.True(vm.IsTunSlot);
         Assert.True(vm.IsProfileEnabled);
-        Assert.Equal(XrayConfigBuilder.TunTemplate, vm.EditorText);
+        Assert.Equal(SavedTunProfile, vm.EditorText);
         Assert.False(vm.IsDirty);
     }
 

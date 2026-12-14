@@ -101,7 +101,7 @@ namespace XrayUI.Services
                 };
                 _cachedSettings = defaultSettings;
                 var settingsJson = JsonSerializer.Serialize(defaultSettings, AppJsonSerializerContext.Readable<AppSettings>());
-                var serversJson = JsonSerializer.Serialize(new List<ServerEntry>(), AppJsonSerializerContext.Readable<List<ServerEntry>>());
+                var serversJson = JsonSerializer.Serialize([], AppJsonSerializerContext.Readable<List<ServerEntry>>());
                 await AtomicFile.WriteAllTextAsync(SettingsFile, settingsJson).ConfigureAwait(false);
                 await AtomicFile.WriteAllTextAsync(ServersFile, serversJson).ConfigureAwait(false);
             }
@@ -225,7 +225,7 @@ namespace XrayUI.Services
             try
             {
                 if (!File.Exists(ServersFile))
-                    return new List<ServerEntry>();
+                    return [];
 
                 var json = await File.ReadAllTextAsync(ServersFile).ConfigureAwait(false);
                 var list = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.ListServerEntry)

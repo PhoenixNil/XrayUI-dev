@@ -122,7 +122,7 @@ namespace XrayUI.Services
             catch (Exception ex)
             {
                 Debug.WriteLine($"[Update] Changelog fetch failed: {ex.Message}");
-                return Array.Empty<string>();
+                return [];
             }
         }
 
@@ -327,11 +327,9 @@ namespace XrayUI.Services
             long received   = 0;
             long lastReport = 0;
 
-            while (true)
+            int read;
+            while ((read = await src.ReadAsync(buffer, ct)) > 0)
             {
-                var read = await src.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-                if (read == 0) break;
-
                 await dst.WriteAsync(buffer.AsMemory(0, read), ct);
                 hasher.AppendData(buffer, 0, read);
                 received += read;

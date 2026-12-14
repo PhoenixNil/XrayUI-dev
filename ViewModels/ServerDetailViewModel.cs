@@ -36,7 +36,7 @@ namespace XrayUI.ViewModels
             ResetAiUnlockDisplay();
         }
 
-        public Func<IEnumerable<ServerEntry>> GetAllServers { get; set; } = () => Array.Empty<ServerEntry>();
+        public Func<IEnumerable<ServerEntry>> GetAllServers { get; set; } = static () => [];
 
         /// <summary>
         /// Resolves a node's group label. Set by MainViewModel so this VM can read the
@@ -103,16 +103,16 @@ namespace XrayUI.ViewModels
             => SelectedServer?.IsChain == true ? L.ServerDetail_Entry : L.ServerDetail_Address;
 
         public string SelectedHost
-            => SelectedServer?.IsChain == true
-                ? ResolveChainServer(SelectedServer.ChainEntryServerId)?.Name ?? L.ServerDetail_EntryMissing
+            => SelectedServer is { IsChain: true } chain
+                ? ResolveChainServer(chain.ChainEntryServerId)?.Name ?? L.ServerDetail_EntryMissing
                 : SelectedServer?.Host ?? "-";
 
         public string SelectedPortLabel
             => SelectedServer?.IsChain == true ? L.ServerDetail_Exit : L.ServerDetail_Port;
 
         public string SelectedPort
-            => SelectedServer?.IsChain == true
-                ? ResolveChainServer(SelectedServer.ChainExitServerId)?.Name ?? L.ServerDetail_ExitMissing
+            => SelectedServer is { IsChain: true } chain
+                ? ResolveChainServer(chain.ChainExitServerId)?.Name ?? L.ServerDetail_ExitMissing
                 : SelectedServer?.Port.ToString() ?? "-";
 
         public string SelectedProtocol => SelectedServer?.DisplayProtocol ?? "-";
@@ -276,15 +276,8 @@ namespace XrayUI.ViewModels
 
         partial void OnSelectedServerChanged(ServerEntry? oldValue, ServerEntry? newValue)
         {
-            if (oldValue is not null)
-            {
-                oldValue.PropertyChanged -= OnSelectedServerPropertyChanged;
-            }
-
-            if (newValue is not null)
-            {
-                newValue.PropertyChanged += OnSelectedServerPropertyChanged;
-            }
+            oldValue?.PropertyChanged -= OnSelectedServerPropertyChanged;
+            newValue?.PropertyChanged += OnSelectedServerPropertyChanged;
 
             CancelPendingLatencyTest();
             _chainProbeTarget = GetChainProbeTarget();
@@ -584,7 +577,7 @@ namespace XrayUI.ViewModels
                 var token = cts.Token;
                 // Snapshot on the UI thread: the probe reads it off-thread to resolve a chain's
                 // current entry hop, and the live collection is only safe to read here.
-                var allServers = server.IsChain ? GetAllServers().ToArray() : Array.Empty<ServerEntry>();
+                ServerEntry[] allServers = server.IsChain ? [.. GetAllServers()] : [];
                 var result = await Task.Run(
                     () => _latencyProbe.ProbeAsync(server, allServers, TimeSpan.FromSeconds(3), token),
                     token);

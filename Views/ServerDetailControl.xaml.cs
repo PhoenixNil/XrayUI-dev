@@ -22,7 +22,7 @@ namespace XrayUI.Views
 
         private void ApplyLocalizedAttachedProperties()
         {
-            void SetTooltipAndName(FrameworkElement element, string text)
+            static void SetTooltipAndName(FrameworkElement element, string text)
             {
                 ToolTipService.SetToolTip(element, text);
                 AutomationProperties.SetName(element, text);

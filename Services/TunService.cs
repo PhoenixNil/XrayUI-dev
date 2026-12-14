@@ -16,30 +16,21 @@ namespace XrayUI.Services;
 /// xray adds routes itself at startup with elevated permissions through autoSystemRoutingTable,
 /// so this only acts as a fallback for clearing stale routes after an abnormal xray exit.
 /// </summary>
-public class TunService
+public class TunService(Action<string>? log = null)
 {
-    private readonly string _engineDirectory;
-    private readonly Action<string>? _log;
-
     private const string TunInterfaceName = XrayConfigConstants.TunInterfaceName;
-
-    public TunService(Action<string>? log = null)
-    {
-        _engineDirectory = Path.Combine(AppContext.BaseDirectory, "Assets", "engine");
-        _log = log;
-    }
 
     /// <summary>Checks whether wintun.dll exists.</summary>
     public bool IsWintunAvailable()
     {
-        var wintunPath = Path.Combine(_engineDirectory, "wintun.dll");
+        var wintunPath = GetExpectedWintunPath();
         var exists = File.Exists(wintunPath);
         Debug.WriteLine($"[TunService] wintun.dll 路径: {wintunPath}, 存在: {exists}");
         return exists;
     }
 
     /// <summary>Gets the expected wintun.dll path for error messages.</summary>
-    public string GetExpectedWintunPath() => Path.Combine(_engineDirectory, "wintun.dll");
+    public string GetExpectedWintunPath() => Path.Combine(AppContext.BaseDirectory, "Assets", "engine", "wintun.dll");
 
     /// <summary>
     /// Resolves the interface that helper cores must bind to while TUN owns the default route.
@@ -249,8 +240,8 @@ public class TunService
                     return;
             }
 
-            var batch = new List<string>
-            {
+            List<string> batch =
+            [
                 // 0.0.0.0/0 is what current xray adds; the /1 split-routes are residue
                 // from earlier routing schemes that may still be lying around.
                 $"netsh interface ipv4 delete route {XrayConfigConstants.TunAutoRouteV4} \"{TunInterfaceName}\" store=active",
@@ -261,7 +252,7 @@ public class TunService
                 // Legacy route.exe form for the same /1 split-routes.
                 "route delete 0.0.0.0 mask 128.0.0.0",
                 "route delete 128.0.0.0 mask 128.0.0.0",
-            };
+            ];
 
             // serverAddress may be a host name (e.g. proxy.example.com), but Windows `route delete`
             // does not resolve domains. Skip server-IP cleanup unless it is IPv4.
@@ -304,7 +295,12 @@ public class TunService
             IPNetwork.Parse(XrayConfigConstants.TunAutoRouteV6),
         ];
 
-        var anyInterface = new List<IPNetwork> { IPNetwork.Parse("0.0.0.0/1"), IPNetwork.Parse("128.0.0.0/1") };
+        List<IPNetwork> anyInterface =
+        [
+            with(capacity: 3 + LegacyDnsServers.Length),
+            IPNetwork.Parse("0.0.0.0/1"),
+            IPNetwork.Parse("128.0.0.0/1"),
+        ];
         if (TryParseSafeIPv4Address(serverAddress, out var serverIPv4))
             anyInterface.Add(new IPNetwork(IPAddress.Parse(serverIPv4), 32));
         foreach (var dns in LegacyDnsServers)
@@ -350,7 +346,7 @@ public class TunService
     private void WriteLog(string message)
     {
         Debug.WriteLine(message);
-        try { _log?.Invoke(message); }
+        try { log?.Invoke(message); }
         catch (Exception ex) { Debug.WriteLine($"[TunService] Logging failed: {ex.Message}"); }
     }
 }

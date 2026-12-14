@@ -17,6 +17,16 @@ namespace XrayUI.Services
             if (commandLines.Count == 0)
                 return true;
 
+            void LogLines(string name, string text)
+            {
+                using var reader = new StringReader(text);
+                while (reader.ReadLine() is { } line)
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                        log($"[TUN] {name}: {line}");
+                }
+            }
+
             // Continue after an error, while retaining failures from earlier commands.
             var batch = "set \"_XRAYUI_TUN_FAILED=0\" & " + string.Join(" & ", commandLines.Select(
                 (command, i) => $"({command}) || (echo [TUN {i + 1}/{commandLines.Count}] exit=!errorlevel! 1>&2 & set \"_XRAYUI_TUN_FAILED=1\")"))
@@ -49,17 +59,10 @@ namespace XrayUI.Services
                     // Both BCL operations run without needing the caller's UI dispatcher.
                     Task.WhenAll(output, process.WaitForExitAsync(timeout.Token))
                         .WaitAsync(timeout.Token).GetAwaiter().GetResult();
-                    var captured = output.GetAwaiter().GetResult();
+                    var (stdout, stderr) = output.GetAwaiter().GetResult();
                     log($"[TUN] fallback cleanup: exit={process.ExitCode}, elevated={elevate}");
-                    foreach (var (name, text) in new[] { ("stdout", captured.StandardOutput), ("stderr", captured.StandardError) })
-                    {
-                        using var reader = new StringReader(text);
-                        while (reader.ReadLine() is { } line)
-                        {
-                            if (!string.IsNullOrWhiteSpace(line))
-                                log($"[TUN] {name}: {line}");
-                        }
-                    }
+                    LogLines("stdout", stdout);
+                    LogLines("stderr", stderr);
                     return process.ExitCode == 0;
                 }
                 finally

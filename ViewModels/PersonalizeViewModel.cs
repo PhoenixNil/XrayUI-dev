@@ -8,11 +8,11 @@ using XrayUI.Services;
 
 namespace XrayUI.ViewModels
 {
-    public partial class PersonalizeViewModel : ObservableObject
+    public partial class PersonalizeViewModel(IDialogService dialogs, SettingsService settings, StartupService startup) : ObservableObject
     {
-        private readonly SettingsService _settings;
-        private readonly IDialogService _dialogs;
-        private readonly StartupService _startup;
+        private readonly SettingsService _settings = settings;
+        private readonly IDialogService _dialogs = dialogs;
+        private readonly StartupService _startup = startup;
 
         /// <summary>Exposed so PersonalizeControl code-behind can show the hotkey recorder
         /// dialog — the actual Win32 register/unregister probe stays in code-behind (needs the
@@ -33,16 +33,6 @@ namespace XrayUI.ViewModels
         /// before importing and blocks with a message to disconnect first, rather than
         /// silently leaving the UI showing a "running" state with no active node.</summary>
         public Func<bool>? IsProxyRunning { get; set; }
-
-        public PersonalizeViewModel(IDialogService dialogs, SettingsService settings, StartupService startup)
-        {
-            _dialogs = dialogs;
-            _settings = settings;
-            _startup = startup;
-            ShowLatencyInDetails = true;
-            ShowAiUnlockInDetails = true;
-            ShowGroupInDetails = true;
-        }
 
         // ── Colors ────────────────────────────────────────────────────────────
 
@@ -139,7 +129,7 @@ namespace XrayUI.ViewModels
         // on the next process start, so it shares the restart hint below.
 
         /// <summary>Region codes, in the same order as the region ComboBox items in PersonalizeControl.xaml.</summary>
-        private static readonly string[] RegionCodes = { "cn", "ru", "ir" };
+        private static readonly string[] RegionCodes = ["cn", "ru", "ir"];
 
         [ObservableProperty]
         public partial int SelectedRegionIndex { get; set; }
@@ -182,17 +172,17 @@ namespace XrayUI.ViewModels
         }
 
         [ObservableProperty]
-        public partial bool ShowLatencyInDetails { get; set; }
+        public partial bool ShowLatencyInDetails { get; set; } = true;
 
         partial void OnShowLatencyInDetailsChanged(bool value) => UpdateDisplaySettingsUnsavedHint();
 
         [ObservableProperty]
-        public partial bool ShowAiUnlockInDetails { get; set; }
+        public partial bool ShowAiUnlockInDetails { get; set; } = true;
 
         partial void OnShowAiUnlockInDetailsChanged(bool value) => UpdateDisplaySettingsUnsavedHint();
 
         [ObservableProperty]
-        public partial bool ShowGroupInDetails { get; set; }
+        public partial bool ShowGroupInDetails { get; set; } = true;
 
         partial void OnShowGroupInDetailsChanged(bool value) => UpdateDisplaySettingsUnsavedHint();
 

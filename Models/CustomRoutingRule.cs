@@ -51,16 +51,16 @@ namespace XrayUI.Models
 
         /// <summary>One-line list summary for the rules list (values joined by " · ").</summary>
         [JsonIgnore]
-        public string MatchSummary => MatchValues.Count switch
+        public string MatchSummary => MatchValues switch
         {
-            0 => "",
-            1 => MatchValues[0],
-            _ => string.Join(" · ", MatchValues),
+            [] => string.Empty,
+            [var single] => single,
+            var values => string.Join(" · ", values),
         };
 
         /// <summary>Full value list, one per line — used as the list row tooltip.</summary>
         [JsonIgnore]
-        public string MatchDetails => string.Join(Environment.NewLine, MatchValues);
+        public string MatchDetails => Match;
 
         /// <summary>"proxy" | "direct" | "block"</summary>
         public string OutboundTag { get; set; } = "proxy";
@@ -73,18 +73,14 @@ namespace XrayUI.Models
         [JsonIgnore] public Visibility IpVisibility      => Type == "ip"      ? Visibility.Visible : Visibility.Collapsed;
         [JsonIgnore] public Visibility ProcessVisibility => Type == "process" ? Visibility.Visible : Visibility.Collapsed;
 
-        private void SetMatchValues(IReadOnlyList<string> values)
+        private void SetMatchValues(List<string> values)
         {
-            Domain = null;
-            Ip = null;
-            Process = null;
-
-            var list = values.ToList();
+            Domain = Ip = Process = null;
             switch (Type)
             {
-                case "ip":      Ip = list; break;
-                case "process": Process = list; break;
-                default:        Domain = list; break;
+                case "ip":      Ip = values; break;
+                case "process": Process = values; break;
+                default:        Domain = values; break;
             }
         }
 

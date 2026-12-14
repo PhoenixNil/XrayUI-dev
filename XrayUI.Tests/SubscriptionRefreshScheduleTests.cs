@@ -1,23 +1,18 @@
 using System.Text.Json;
 using XrayUI.Models;
+using XrayUI.Services;
 
 namespace XrayUI.Tests
 {
     public class SubscriptionRefreshScheduleTests
     {
-        public static TheoryData<int> EnabledIntervals => new()
-        {
-            60,
-            360,
-            720,
-            1440,
-        };
+        public static TheoryData<int> EnabledIntervals => [60, 360, 720, 1440];
 
         [Fact]
         public void AllowedIntervals_AreExactlyTheSupportedChoices()
         {
             Assert.Equal(
-                new[] { 0, 60, 360, 720, 1440 },
+                [0, 60, 360, 720, 1440],
                 SubscriptionRefreshSchedule.AllowedIntervalsMinutes);
             Assert.Equal(0, SubscriptionRefreshSchedule.NormalizeInterval(30));
             Assert.Equal(0, SubscriptionRefreshSchedule.GetIntervalAt(-1));
@@ -65,8 +60,9 @@ namespace XrayUI.Tests
         [Fact]
         public void MissingFieldsFromOldJson_DefaultToDisabled()
         {
-            var entry = JsonSerializer.Deserialize<SubscriptionEntry>(
-                """{"Name":"Legacy","Url":"https://example.com/sub"}""");
+            var entry = JsonSerializer.Deserialize(
+                """{"Name":"Legacy","Url":"https://example.com/sub"}""",
+                AppJsonSerializerContext.Default.SubscriptionEntry);
 
             Assert.NotNull(entry);
             Assert.Equal(0, entry.AutoRefreshIntervalMinutes);
@@ -86,8 +82,9 @@ namespace XrayUI.Tests
                 LastRefreshAttempt = attemptedAt,
             };
 
-            var json = JsonSerializer.Serialize(original);
-            var restored = JsonSerializer.Deserialize<SubscriptionEntry>(json);
+            var typeInfo = AppJsonSerializerContext.Default.SubscriptionEntry;
+            var json = JsonSerializer.Serialize(original, typeInfo);
+            var restored = JsonSerializer.Deserialize(json, typeInfo);
 
             Assert.NotNull(restored);
             Assert.Equal(720, restored.AutoRefreshIntervalMinutes);

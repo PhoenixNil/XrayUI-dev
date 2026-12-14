@@ -17,22 +17,10 @@ namespace XrayUI.Helpers
     /// passes a <c>resourceKey</c> and the display string is resolved against the
     /// current UI locale instead.
     /// </summary>
-    public sealed partial class LanguageInfo
+    public sealed partial class LanguageInfo(string? tag, string displayName, string? resourceKey = null)
     {
-        private readonly string _displayName;
-        private readonly string? _resourceKey;
-
-        public string? Tag { get; }
-
-        public string DisplayName =>
-            _resourceKey is null ? _displayName : Loc.GetString(_resourceKey);
-
-        public LanguageInfo(string? tag, string displayName, string? resourceKey = null)
-        {
-            Tag = tag;
-            _displayName = displayName;
-            _resourceKey = resourceKey;
-        }
+        public string? Tag { get; } = tag;
+        public string DisplayName => resourceKey is null ? displayName : Loc.GetString(resourceKey);
     }
 
     /// <summary>
@@ -60,17 +48,7 @@ namespace XrayUI.Helpers
         /// signal to skip <see cref="ApplyOverride"/> (i.e. follow system) — that
         /// mapping is deliberate, not an error case.
         /// </summary>
-        public static string? Normalize(string? tag)
-        {
-            if (string.IsNullOrEmpty(tag)) return null;
-            foreach (var lang in SupportedLanguages)
-            {
-                if (lang.Tag is not null
-                    && string.Equals(lang.Tag, tag, StringComparison.OrdinalIgnoreCase))
-                    return lang.Tag;
-            }
-            return null;
-        }
+        public static string? Normalize(string? tag) => TagAt(IndexOf(tag));
 
         /// <summary>
         /// 0-based index in <see cref="SupportedLanguages"/>. <c>null</c> and unknown

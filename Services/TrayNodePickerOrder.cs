@@ -12,7 +12,7 @@ namespace XrayUI.Services
         public static IEnumerable<ServerEntry> Order(
             IReadOnlyList<ServerEntry> servers, ServerEntry? current, IReadOnlyList<string> recentIds)
         {
-            var priority = new List<ServerEntry>(recentIds.Count + 1);
+            List<ServerEntry> priority = [with(capacity: recentIds.Count + 1)];
             if (current is not null && servers.Contains(current))
                 priority.Add(current);
 

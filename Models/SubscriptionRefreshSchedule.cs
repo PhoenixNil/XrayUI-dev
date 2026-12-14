@@ -15,11 +15,11 @@ namespace XrayUI.Models
         public static IReadOnlyList<int> AllowedIntervalsMinutes => Intervals;
 
         public static int NormalizeInterval(int minutes) =>
-            Array.IndexOf(Intervals, minutes) >= 0 ? minutes : 0;
+            Intervals[GetIndex(minutes)];
 
-        // NormalizeInterval always lands on a member of Intervals, so the lookup cannot miss.
+        // The first choice (disabled) also handles unsupported values from older settings.
         public static int GetIndex(int minutes) =>
-            Array.IndexOf(Intervals, NormalizeInterval(minutes));
+            Math.Max(0, Array.IndexOf(Intervals, minutes));
 
         public static int GetIntervalAt(int index) =>
             (uint)index < (uint)Intervals.Length ? Intervals[index] : 0;
@@ -42,9 +42,7 @@ namespace XrayUI.Models
             DateTimeOffset? lastRefreshAttempt)
         {
             var normalized = NormalizeInterval(intervalMinutes);
-            return normalized > 0 && lastRefreshAttempt.HasValue
-                ? lastRefreshAttempt.Value.AddMinutes(normalized)
-                : null;
+            return normalized > 0 ? lastRefreshAttempt?.AddMinutes(normalized) : null;
         }
     }
 }

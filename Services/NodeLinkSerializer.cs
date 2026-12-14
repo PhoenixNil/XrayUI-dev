@@ -40,12 +40,7 @@ namespace XrayUI.Services
             var userinfo = Convert.ToBase64String(
                 Encoding.UTF8.GetBytes($"{s.Encryption}:{s.Password}"));
 
-            var host = FormatHost(s.Host);
-            var fragment = string.IsNullOrEmpty(s.Name)
-                ? string.Empty
-                : $"#{Uri.EscapeDataString(s.Name)}";
-
-            return $"ss://{userinfo}@{host}:{s.Port}{fragment}";
+            return $"ss://{userinfo}@{FormatHost(s.Host)}:{s.Port}{FormatFragment(s.Name)}";
         }
 
         // ── VMess ─────────────────────────────────────────────────────────────
@@ -88,69 +83,53 @@ namespace XrayUI.Services
         {
             if (string.IsNullOrEmpty(s.Uuid)) return null;
 
-            var host     = FormatHost(s.Host);
             var security = string.IsNullOrEmpty(s.Security) ? "none" : s.Security.ToLowerInvariant();
             var network  = string.IsNullOrEmpty(s.Network)  ? "tcp"  : s.Network.ToLowerInvariant();
 
-            var sb = new StringBuilder();
-            sb.Append("vless://");
-            sb.Append(Uri.EscapeDataString(s.Uuid));
-            sb.Append('@');
-            sb.Append(host);
-            sb.Append(':');
-            sb.Append(s.Port);
-            sb.Append('?');
-
-            // Always-present base params
-            AppendParam(sb, "type",     network,  first: true);
-            AppendParam(sb, "security", security, first: false);
+            var link = new LinkBuilder("vless", s.Uuid, s.Host, s.Port);
+            link.Add("type", network);
+            link.Add("security", security);
 
             // TLS / Reality shared params
-            if (security == "tls" || security == "reality")
+            if (security is "tls" or "reality")
             {
-                AppendIfNotEmpty(sb, "sni", s.Sni);
-                AppendIfNotEmpty(sb, "fp",  s.Fingerprint);
+                link.Add("sni", s.Sni);
+                link.Add("fp", s.Fingerprint);
                 if (s.AllowInsecure)
-                    AppendParam(sb, "allowInsecure", "1", first: false);
+                    link.Add("allowInsecure", "1");
             }
 
             if (security == "tls" && !string.IsNullOrWhiteSpace(s.EchConfigList))
             {
-                AppendIfNotEmpty(sb, "echConfigList", s.EchConfigList);
-                AppendIfNotEmpty(sb, "echForceQuery", EchSettings.NormalizeForceQuery(s.EchForceQuery));
+                link.Add("echConfigList", s.EchConfigList);
+                link.Add("echForceQuery", EchSettings.NormalizeForceQuery(s.EchForceQuery));
             }
 
-            // Reality-only params
             if (security == "reality")
-            {
-                AppendIfNotEmpty(sb, "pbk", s.PublicKey);
-                AppendIfNotEmpty(sb, "sid", s.ShortId);
-                AppendIfNotEmpty(sb, "spx", s.SpiderX);
-            }
+                link.AddReality(s);
 
             // Transport params
-            if (network == "ws" || network == "grpc" || network == "xhttp")
-                AppendIfNotEmpty(sb, "path", s.Path);
+            if (network is "ws" or "grpc" or "xhttp")
+                link.Add("path", s.Path);
 
-            if (network == "ws" || network == "xhttp")
-                AppendIfNotEmpty(sb, "host", s.WsHost);
+            if (network is "ws" or "xhttp")
+                link.Add("host", s.WsHost);
 
             if (network == "xhttp")
             {
-                AppendIfNotEmpty(sb, "mode", XhttpSettings.NormalizeMode(s.XhttpMode));
-                AppendIfNotEmpty(sb, "extra", FinalmaskJson.NormalizeForShare(s.XhttpExtra));
+                link.Add("mode", XhttpSettings.NormalizeMode(s.XhttpMode));
+                link.Add("extra", FinalmaskJson.NormalizeForShare(s.XhttpExtra));
             }
 
             // VLESS-level encryption (Xray PR #5067). Always emit, matching v2rayN parity & spec.
             var vlessEnc = string.IsNullOrEmpty(s.VlessEncryption) ? "none" : s.VlessEncryption;
-            AppendParam(sb, "encryption", vlessEnc, first: false);
+            link.Add("encryption", vlessEnc);
 
             // VLESS flow (xtls-rprx-vision etc.)
-            AppendIfNotEmpty(sb, "flow", s.Flow);
-            AppendIfNotEmpty(sb, "fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
+            link.Add("flow", s.Flow);
+            link.Add("fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
 
-            AppendFragment(sb, s.Name);
-            return sb.ToString();
+            return link.Build(s.Name);
         }
 
         // ── Hysteria2 ─────────────────────────────────────────────────────────
@@ -159,16 +138,7 @@ namespace XrayUI.Services
         {
             if (string.IsNullOrEmpty(s.Password)) return null;
 
-            var host     = FormatHost(s.Host);
-            var password = Uri.EscapeDataString(s.Password);
-
-            var sb = new StringBuilder();
-            sb.Append("hysteria2://");
-            sb.Append(password);
-            sb.Append('@');
-            sb.Append(host);
-            sb.Append(':');
-            sb.Append(s.Port);
+            var link = new LinkBuilder("hysteria2", s.Password, s.Host, s.Port);
 
             // Everything the mask can express as a dedicated link parameter is lifted out by
             // FinalmaskJson; whatever is left rides along in fm=. This method only maps the
@@ -177,50 +147,19 @@ namespace XrayUI.Services
                 FinalmaskJson.TakeHysteria2Salamander(FinalmaskJson.NormalizeForShare(s.Finalmask));
             var (hopPorts, finalmask) = FinalmaskJson.TakeHysteria2UdpHop(mask);
 
-            bool hasQuery = !string.IsNullOrEmpty(s.Sni)
-                            || s.AllowInsecure
-                            || !string.IsNullOrEmpty(s.PinnedPeerCertSha256)
-                            || hasSalamanderObfs
-                            || hopPorts is not null
-                            || !string.IsNullOrEmpty(finalmask);
-            if (hasQuery)
+            link.Add("sni", s.Sni);
+            if (s.AllowInsecure)
+                link.Add("insecure", "1");
+            link.Add("pinSHA256", s.PinnedPeerCertSha256);
+            if (hasSalamanderObfs)
             {
-                sb.Append('?');
-                bool first = true;
-
-                void AddParam(string key, string value)
-                {
-                    AppendParam(sb, key, value, first);
-                    first = false;
-                }
-
-                if (!string.IsNullOrEmpty(s.Sni))
-                    AddParam("sni", s.Sni);
-                if (s.AllowInsecure)
-                {
-                    AddParam("insecure", "1");
-                }
-                if (!string.IsNullOrEmpty(s.PinnedPeerCertSha256))
-                {
-                    AddParam("pinSHA256", s.PinnedPeerCertSha256);
-                }
-                if (hasSalamanderObfs)
-                {
-                    AddParam("obfs", "salamander");
-                    AddParam("obfs-password", obfsPassword ?? string.Empty);
-                }
-                if (hopPorts is not null)
-                {
-                    AddParam("mport", hopPorts);
-                }
-                if (!string.IsNullOrEmpty(finalmask))
-                {
-                    AddParam("fm", finalmask);
-                }
+                link.Add("obfs", "salamander");
+                link.Add("obfs-password", obfsPassword, includeEmpty: true);
             }
+            link.Add("mport", hopPorts);
+            link.Add("fm", finalmask);
 
-            AppendFragment(sb, s.Name);
-            return sb.ToString();
+            return link.Build(s.Name);
         }
 
         // ── Trojan ───────────────────────────────────────────────────────────
@@ -229,66 +168,25 @@ namespace XrayUI.Services
         {
             if (string.IsNullOrEmpty(s.Password)) return null;
 
-            var host = FormatHost(s.Host);
-            var password = Uri.EscapeDataString(s.Password);
             var network = string.IsNullOrEmpty(s.Network) ? "tcp" : s.Network.ToLowerInvariant();
             var security = string.IsNullOrEmpty(s.Security) ? "tls" : s.Security.ToLowerInvariant();
 
-            var sb = new StringBuilder();
-            sb.Append("trojan://");
-            sb.Append(password);
-            sb.Append('@');
-            sb.Append(host);
-            sb.Append(':');
-            sb.Append(s.Port > 0 ? s.Port : 443);
+            var link = new LinkBuilder("trojan", s.Password, s.Host, s.Port > 0 ? s.Port : 443);
+            if (network != "tcp")
+                link.Add("type", network);
+            if (security != "tls")
+                link.Add("security", security);
+            link.Add("sni", s.Sni);
+            link.Add("fp", s.Fingerprint);
+            if (s.AllowInsecure)
+                link.Add("allowInsecure", "1");
+            link.Add(network == "grpc" ? "serviceName" : "path", s.Path);
+            if (network == "ws")
+                link.Add("host", s.WsHost);
+            link.Add("fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
 
-            var finalmask = FinalmaskJson.NormalizeForShare(s.Finalmask);
-            bool hasQuery = network != "tcp"
-                            || security != "tls"
-                            || !string.IsNullOrEmpty(s.Sni)
-                            || !string.IsNullOrEmpty(s.Fingerprint)
-                            || s.AllowInsecure
-                            || !string.IsNullOrEmpty(s.Path)
-                            || !string.IsNullOrEmpty(s.WsHost)
-                            || !string.IsNullOrEmpty(finalmask);
-            if (hasQuery)
-            {
-                sb.Append('?');
-                bool first = true;
-
-                void AddParam(string key, string value)
-                {
-                    AppendParam(sb, key, value, first);
-                    first = false;
-                }
-
-                void AddIfNotEmpty(string key, string? value)
-                {
-                    if (!string.IsNullOrEmpty(value))
-                        AddParam(key, value);
-                }
-
-                if (network != "tcp")
-                    AddParam("type", network);
-                if (security != "tls")
-                    AddParam("security", security);
-                AddIfNotEmpty("sni", s.Sni);
-                AddIfNotEmpty("fp", s.Fingerprint);
-                if (s.AllowInsecure)
-                    AddParam("allowInsecure", "1");
-
-                if (network == "grpc")
-                    AddIfNotEmpty("serviceName", s.Path);
-                else
-                    AddIfNotEmpty("path", s.Path);
-
-                if (network == "ws")
-                    AddIfNotEmpty("host", s.WsHost);
-                AddIfNotEmpty("fm", finalmask);
-            }
-
-            AppendFragment(sb, s.Name);
-            return sb.ToString();
+            // Legacy links with only an unused WS host still end the authority with '?'.
+            return link.Build(s.Name, keepEmptyQuery: !string.IsNullOrEmpty(s.WsHost));
         }
 
         // ── AnyTLS ────────────────────────────────────────────────────────────
@@ -297,57 +195,34 @@ namespace XrayUI.Services
         {
             if (string.IsNullOrEmpty(s.Password)) return null;
 
-            var host     = FormatHost(s.Host);
-            var password = Uri.EscapeDataString(s.Password);
             bool isReality = string.Equals(s.Security, "reality", StringComparison.OrdinalIgnoreCase);
 
-            var sb = new StringBuilder();
-            sb.Append("anytls://");
-            sb.Append(password);
-            sb.Append('@');
-            sb.Append(host);
-            sb.Append(':');
-            sb.Append(s.Port > 0 ? s.Port : 443);
+            var link = new LinkBuilder("anytls", s.Password, s.Host, s.Port > 0 ? s.Port : 443);
 
             // sni + insecure are the whole official anytls scheme; security=reality (with pbk/sid/
             // spx) and fp/hpkp/fm are appended only when set, so a plain TLS node still shares
-            // as a stock-compatible link while reality and finalmask survive a round-trip. The
-            // query exists only if something is written, so '?' goes out with the first value.
-            bool first = true;
-            void Add(string key, string? value)
-            {
-                if (string.IsNullOrEmpty(value))
-                    return;
-                if (first)
-                    sb.Append('?');
-                AppendParam(sb, key, value, first);
-                first = false;
-            }
-
+            // as a stock-compatible link while reality and finalmask survive a round-trip.
             // Reality must be explicit; TLS is the scheme's default and stays implicit.
             if (isReality)
-                Add("security", "reality");
-            Add("sni", s.Sni);
-            Add("fp", s.Fingerprint);
+                link.Add("security", "reality");
+            link.Add("sni", s.Sni);
+            link.Add("fp", s.Fingerprint);
             if (isReality)
             {
-                Add("pbk", s.PublicKey);
-                Add("sid", s.ShortId);
-                Add("spx", s.SpiderX);
+                link.AddReality(s);
             }
             else
             {
                 // hpkp, not pinSHA256: it is the key mihomo reads, and a client that drops the
                 // pin of an insecure=1 link verifies nothing. mihomo takes one digest only and
                 // refuses a comma-separated list, which fails closed rather than losing the pin.
-                Add("hpkp", s.PinnedPeerCertSha256);
+                link.Add("hpkp", s.PinnedPeerCertSha256);
             }
             if (s.AllowInsecure)
-                Add("insecure", "1");
-            Add("fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
+                link.Add("insecure", "1");
+            link.Add("fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
 
-            AppendFragment(sb, s.Name);
-            return sb.ToString();
+            return link.Build(s.Name);
         }
 
         // ── SOCKS5 ────────────────────────────────────────────────────────────
@@ -357,23 +232,10 @@ namespace XrayUI.Services
             if (string.IsNullOrWhiteSpace(s.Host) || s.Port is < 1 or > 65535)
                 return null;
 
-            var sb = new StringBuilder();
-            sb.Append("socks5://");
-
-            if (!string.IsNullOrEmpty(s.Username) || !string.IsNullOrEmpty(s.Password))
-            {
-                sb.Append(Uri.EscapeDataString(s.Username ?? string.Empty));
-                sb.Append(':');
-                sb.Append(Uri.EscapeDataString(s.Password ?? string.Empty));
-                sb.Append('@');
-            }
-
-            sb.Append(FormatHost(s.Host));
-            sb.Append(':');
-            sb.Append(s.Port);
-
-            AppendFragment(sb, s.Name);
-            return sb.ToString();
+            var auth = string.IsNullOrEmpty(s.Username) && string.IsNullOrEmpty(s.Password)
+                ? string.Empty
+                : $"{Uri.EscapeDataString(s.Username ?? string.Empty)}:{Uri.EscapeDataString(s.Password ?? string.Empty)}@";
+            return $"socks5://{auth}{FormatHost(s.Host)}:{s.Port}{FormatFragment(s.Name)}";
         }
 
         // ── Helpers ───────────────────────────────────────────────────────────
@@ -385,31 +247,37 @@ namespace XrayUI.Services
             return host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
         }
 
-        private static void AppendFragment(StringBuilder sb, string? name)
+        private static string FormatFragment(string? name) =>
+            string.IsNullOrEmpty(name) ? string.Empty : $"#{Uri.EscapeDataString(name)}";
+
+        // Query parameters stay in insertion order. Emit the separator only when a
+        // value is written, including an explicitly empty obfs password.
+        private sealed class LinkBuilder(string scheme, string userInfo, string? host, int port)
         {
-            if (!string.IsNullOrEmpty(name))
+            private readonly StringBuilder _link = new StringBuilder()
+                .Append($"{scheme}://{Uri.EscapeDataString(userInfo)}@{FormatHost(host)}:{port}");
+            private bool _hasQuery;
+
+            public void Add(string key, string? value, bool includeEmpty = false)
             {
-                sb.Append('#');
-                sb.Append(Uri.EscapeDataString(name));
+                if (!includeEmpty && string.IsNullOrEmpty(value)) return;
+
+                _link.Append(_hasQuery ? '&' : '?').Append(key).Append('=')
+                    .Append(Uri.EscapeDataString(value ?? string.Empty));
+                _hasQuery = true;
             }
-        }
 
-        private static void AppendParam(StringBuilder sb, string key, string value, bool first)
-        {
-            if (!first) sb.Append('&');
-            sb.Append(Uri.EscapeDataString(key));
-            sb.Append('=');
-            sb.Append(Uri.EscapeDataString(value));
-        }
-
-        private static void AppendIfNotEmpty(StringBuilder sb, string key, string? value)
-        {
-            if (!string.IsNullOrEmpty(value))
+            public void AddReality(ServerEntry server)
             {
-                sb.Append('&');
-                sb.Append(Uri.EscapeDataString(key));
-                sb.Append('=');
-                sb.Append(Uri.EscapeDataString(value));
+                Add("pbk", server.PublicKey);
+                Add("sid", server.ShortId);
+                Add("spx", server.SpiderX);
+            }
+
+            public string Build(string? name, bool keepEmptyQuery = false)
+            {
+                if (keepEmptyQuery && !_hasQuery) _link.Append('?');
+                return _link.Append(FormatFragment(name)).ToString();
             }
         }
     }

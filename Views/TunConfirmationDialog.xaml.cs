@@ -92,7 +92,7 @@ namespace XrayUI.Views
                     .Where(ni => ni.OperationalStatus == OperationalStatus.Up
                                  && !TunService.IsTunLikeInterface(ni))
                     .Select(ni => ni.Name)
-                    .OrderBy(name => name)
+                    .Order()
                     .ToList();
             }
             catch

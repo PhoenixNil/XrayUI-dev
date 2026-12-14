@@ -72,14 +72,8 @@ public sealed partial class CopyButton : Button
     {
         Click -= CopyButton_Click;
 
-        if (_contentPresenter is not null)
-        {
-            _contentPresenter.SizeChanged -= ContentPresenter_SizeChanged;
-        }
-        if (_copySuccessGlyph is not null)
-        {
-            _copySuccessGlyph.SizeChanged -= GlyphPresenter_SizeChanged;
-        }
+        _contentPresenter?.SizeChanged -= ContentPresenter_SizeChanged;
+        _copySuccessGlyph?.SizeChanged -= GlyphPresenter_SizeChanged;
 
         base.OnApplyTemplate();
 

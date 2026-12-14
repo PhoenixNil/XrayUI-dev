@@ -16,43 +16,30 @@ namespace XrayUI.Models
 
     public class SubscriptionEntry : INotifyPropertyChanged
     {
-        private string _id = Guid.NewGuid().ToString("N");
-        private string _name = string.Empty;
-        private string _url = string.Empty;
-        private DateTimeOffset? _lastUpdated;
-        private string? _lastError;
-        private bool _isBusy;
-        private long? _upload;
-        private long? _download;
-        private long? _total;
-        private DateTimeOffset? _expire;
-        private int _autoRefreshIntervalMinutes;
-        private DateTimeOffset? _lastRefreshAttempt;
-
         public string Id
         {
-            get => _id;
-            set { _id = string.IsNullOrWhiteSpace(value) ? Guid.NewGuid().ToString("N") : value; OnPropertyChanged(); }
-        }
+            get;
+            set { field = string.IsNullOrWhiteSpace(value) ? Guid.NewGuid().ToString("N") : value; OnPropertyChanged(); }
+        } = Guid.NewGuid().ToString("N");
 
         public string Name
         {
-            get => _name;
-            set { _name = value; OnPropertyChanged(); }
-        }
+            get;
+            set { field = value; OnPropertyChanged(); }
+        } = string.Empty;
 
         public string Url
         {
-            get => _url;
-            set { _url = value; OnPropertyChanged(); }
-        }
+            get;
+            set { field = value; OnPropertyChanged(); }
+        } = string.Empty;
 
         public DateTimeOffset? LastUpdated
         {
-            get => _lastUpdated;
+            get;
             set
             {
-                _lastUpdated = value;
+                field = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(LastUpdatedText));
                 OnPropertyChanged(nameof(UpdateStatusText));
@@ -61,10 +48,10 @@ namespace XrayUI.Models
 
         public string? LastError
         {
-            get => _lastError;
+            get;
             set
             {
-                _lastError = value;
+                field = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(HasError));
                 OnPropertyChanged(nameof(LastErrorText));
@@ -76,20 +63,21 @@ namespace XrayUI.Models
         {
             get
             {
-                if (!_lastUpdated.HasValue) return L.Subscription_NeverUpdated;
-                var delta = DateTimeOffset.Now - _lastUpdated.Value;
-                string rel;
-                if (delta.TotalSeconds < 60)      rel = L.Subscription_JustNow;
-                else if (delta.TotalMinutes < 60) rel = Loc.Format("Subscription_MinutesAgo", (int)delta.TotalMinutes);
-                else if (delta.TotalHours   < 24) rel = Loc.Format("Subscription_HoursAgo",   (int)delta.TotalHours);
-                else if (delta.TotalDays    < 30) rel = Loc.Format("Subscription_DaysAgo",    (int)delta.TotalDays);
-                else                              rel = _lastUpdated.Value.LocalDateTime.ToString("yyyy-MM-dd");
-                return Loc.Format("Subscription_LastUpdated", rel);
+                if (LastUpdated is not { } updated) return L.Subscription_NeverUpdated;
+                var relative = (DateTimeOffset.Now - updated) switch
+                {
+                    { TotalSeconds: < 60 } => L.Subscription_JustNow,
+                    { TotalMinutes: < 60 } delta => Loc.Format("Subscription_MinutesAgo", (int)delta.TotalMinutes),
+                    { TotalHours: < 24 } delta => Loc.Format("Subscription_HoursAgo", (int)delta.TotalHours),
+                    { TotalDays: < 30 } delta => Loc.Format("Subscription_DaysAgo", (int)delta.TotalDays),
+                    _ => updated.LocalDateTime.ToString("yyyy-MM-dd"),
+                };
+                return Loc.Format("Subscription_LastUpdated", relative);
             }
         }
 
         [JsonIgnore]
-        public string LastErrorText => _lastError ?? string.Empty;
+        public string LastErrorText => LastError ?? string.Empty;
 
         /// <summary>
         /// Per-subscription automatic refresh interval. Zero disables scheduling; all other values
@@ -97,13 +85,13 @@ namespace XrayUI.Models
         /// </summary>
         public int AutoRefreshIntervalMinutes
         {
-            get => _autoRefreshIntervalMinutes;
+            get;
             set
             {
                 var normalized = SubscriptionRefreshSchedule.NormalizeInterval(value);
-                if (_autoRefreshIntervalMinutes == normalized) return;
+                if (field == normalized) return;
 
-                _autoRefreshIntervalMinutes = normalized;
+                field = normalized;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsAutoRefreshEnabled));
                 OnPropertyChanged(nameof(AutoRefreshSummaryText));
@@ -117,22 +105,22 @@ namespace XrayUI.Models
         /// </summary>
         public DateTimeOffset? LastRefreshAttempt
         {
-            get => _lastRefreshAttempt;
+            get;
             set
             {
-                if (_lastRefreshAttempt == value) return;
-                _lastRefreshAttempt = value;
+                if (field == value) return;
+                field = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(UpdateStatusText));
             }
         }
 
         [JsonIgnore]
-        public bool IsAutoRefreshEnabled => _autoRefreshIntervalMinutes > 0;
+        public bool IsAutoRefreshEnabled => AutoRefreshIntervalMinutes > 0;
 
         [JsonIgnore]
         public string AutoRefreshSummaryText => IsAutoRefreshEnabled
-            ? Loc.Format("Subscription_AutoRefreshSummary", _autoRefreshIntervalMinutes / 60)
+            ? Loc.Format("Subscription_AutoRefreshSummary", AutoRefreshIntervalMinutes / 60)
             : string.Empty;
 
         /// <summary>
@@ -148,7 +136,7 @@ namespace XrayUI.Models
         [JsonIgnore]
         public string UpdateStatusText =>
             IsAutoRefreshEnabled &&
-            !SubscriptionRefreshSchedule.IsDue(_autoRefreshIntervalMinutes, _lastRefreshAttempt, DateTimeOffset.UtcNow)
+            !SubscriptionRefreshSchedule.IsDue(AutoRefreshIntervalMinutes, LastRefreshAttempt, DateTimeOffset.UtcNow)
                 ? AutoRefreshSummaryText
                 : LastUpdatedText;
 
@@ -159,25 +147,25 @@ namespace XrayUI.Models
         // code holding the whole set assigns Usage instead.
         public long? Upload
         {
-            get => _upload;
+            get => Usage.Up;
             set => Usage = Usage with { Up = value };
         }
 
         public long? Download
         {
-            get => _download;
+            get => Usage.Down;
             set => Usage = Usage with { Down = value };
         }
 
         public long? Total
         {
-            get => _total;
+            get => Usage.Total;
             set => Usage = Usage with { Total = value };
         }
 
         public DateTimeOffset? Expire
         {
-            get => _expire;
+            get => Usage.Expire;
             set => Usage = Usage with { Expire = value };
         }
 
@@ -189,12 +177,12 @@ namespace XrayUI.Models
         [JsonIgnore]
         public SubscriptionUserInfo Usage
         {
-            get => new(_upload, _download, _total, _expire);
+            get;
             set
             {
-                if (value == Usage) return;
+                if (field == value) return;
 
-                (_upload, _download, _total, _expire) = (value.Up, value.Down, value.Total, value.Expire);
+                field = value;
                 OnPropertyChanged(nameof(Upload));
                 OnPropertyChanged(nameof(Download));
                 OnPropertyChanged(nameof(Total));
@@ -208,17 +196,21 @@ namespace XrayUI.Models
         }
 
         // Traffic requires a known positive quota; total == 0 means "unlimited" and has no bar to show.
-        [JsonIgnore] public bool HasTraffic => _total.HasValue && _total.Value > 0;
+        [JsonIgnore] public bool HasTraffic => Total is > 0;
 
         [JsonIgnore]
         public string TrafficText =>
-            HasTraffic ? $"{FormatBytes((_upload ?? 0) + (_download ?? 0))} / {FormatBytes(_total!.Value)}" : string.Empty;
+            Total is long quota and > 0
+                ? $"{FormatBytes((Upload ?? 0) + (Download ?? 0))} / {FormatBytes(quota)}"
+                : string.Empty;
 
-        [JsonIgnore] public bool HasExpiry => _expire.HasValue;
+        [JsonIgnore] public bool HasExpiry => Expire.HasValue;
 
         [JsonIgnore]
         public string ExpiryText =>
-            _expire.HasValue ? Loc.Format("Subscription_Expires", _expire.Value.LocalDateTime.ToString("yyyy-MM-dd")) : string.Empty;
+            Expire is { } expiry
+                ? Loc.Format("Subscription_Expires", expiry.LocalDateTime.ToString("yyyy-MM-dd"))
+                : string.Empty;
 
         // The card's second line, e.g. "6.21GB / 100GB · Expires 2026-08-01". Composed here rather
         // than from nested XAML panels because Run.Text is not a dependency property in WinUI, so
@@ -226,36 +218,38 @@ namespace XrayUI.Models
         [JsonIgnore]
         public string TrafficLineText => HasExpiry ? $"{TrafficText} · {ExpiryText}" : TrafficText;
 
-        private static readonly string[] ByteUnits = { "B", "KB", "MB", "GB", "TB", "PB" };
+        private static readonly string[] ByteUnits = ["B", "KB", "MB", "GB", "TB", "PB"];
 
         // Human-readable bytes matching the Clash Verge convention: base-1024 units with no space
         // before the unit, ~3 significant figures (6.21GB, 60.0GB, 341MB, 580KB, 100GB).
         private static string FormatBytes(long bytes)
         {
-            if (bytes < 0) bytes = 0;
-            double value = bytes;
+            double value = Math.Max(0, bytes);
             int unit = 0;
-            while (value >= 1024 && unit < ByteUnits.Length - 1) { value /= 1024; unit++; }
-            string number = value >= 100 ? value.ToString("0")
-                          : value >= 10  ? value.ToString("0.0")
-                          :                value.ToString("0.00");
-            return number + ByteUnits[unit];
+            while (value >= 1024 && unit < ByteUnits.Length - 1)
+            {
+                value /= 1024;
+                unit++;
+            }
+
+            var format = value switch { >= 100 => "0", >= 10 => "0.0", _ => "0.00" };
+            return value.ToString(format) + ByteUnits[unit];
         }
 
         [JsonIgnore]
         public bool IsBusy
         {
-            get => _isBusy;
+            get;
             set
             {
-                _isBusy = value;
+                field = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsNotBusy));
             }
         }
 
-        [JsonIgnore] public bool IsNotBusy => !_isBusy;
-        [JsonIgnore] public bool HasError  => !string.IsNullOrEmpty(_lastError);
+        [JsonIgnore] public bool IsNotBusy => !IsBusy;
+        [JsonIgnore] public bool HasError  => !string.IsNullOrEmpty(LastError);
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

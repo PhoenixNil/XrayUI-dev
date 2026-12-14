@@ -19,31 +19,28 @@ namespace XrayUI.Services
 
             var text = (TryDecodeBase64Payload(raw) ?? raw).TrimStart('\uFEFF');
 
-            var entries = new List<ServerEntry>();
-            foreach (var line in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            List<ServerEntry> entries = [];
+            foreach (var line in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             {
-                var entry = NodeLinkParser.Parse(line.Trim());
-                if (entry != null)
+                if (NodeLinkParser.Parse(line) is { } entry)
                     entries.Add(entry);
             }
+
+            if (entries.Count > 0) return entries;
 
             // Fall back to Clash YAML only when no line parsed as a share link, so a normal link
             // list never pays for a YAML parse. The order is safe for Clash configs because no
             // supported link scheme (deliberately no http://) matches one of their lines, such as
             // a health-check URL folded onto its own line.
-            if (entries.Count == 0)
+            try
             {
-                try
-                {
-                    entries.AddRange(ClashConfigParser.Parse(text).Nodes);
-                }
-                catch
-                {
-                    // Not valid YAML either — caller treats an empty list as "nothing parsed".
-                }
+                return ClashConfigParser.Parse(text).Nodes;
             }
-
-            return entries;
+            catch
+            {
+                // Invalid YAML is treated as an empty subscription.
+                return [];
+            }
         }
 
         private static string? TryDecodeBase64Payload(string raw)
@@ -71,7 +68,7 @@ namespace XrayUI.Services
                 return null;
 
             var decoded = NodeLinkParser.TryBase64Decode(sb.ToString());
-            return decoded is not null && decoded.IndexOf('\0') < 0 ? decoded : null;
+            return decoded is not null && !decoded.Contains('\0') ? decoded : null;
         }
     }
 }

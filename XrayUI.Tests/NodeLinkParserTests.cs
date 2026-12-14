@@ -188,6 +188,18 @@ namespace XrayUI.Tests
 
         // ── VLESS ─────────────────────────────────────────────────────────────
 
+        [Theory]
+        [InlineData("sni=first&serverName=fallback&SNI=last", "last")]
+        [InlineData("sni=&servername=fallback", "")]
+        [InlineData("servername=alias", "alias")]
+        [InlineData("sni=one%3Dtwo%26three", "one=two&three")]
+        public void Parse_QueryAliasesPreferPresentKeysAndLastOccurrence(string query, string expected)
+        {
+            var server = NodeLinkParser.Parse($"vless://id@example.com:443?{query}");
+            Assert.NotNull(server);
+            Assert.Equal(expected, server.Sni);
+        }
+
         [Fact]
         public void Parse_VlessRealityVision_ExtractsAllFields()
         {

@@ -1,21 +1,12 @@
-﻿using System.Collections.Generic;
-using System.IO;
-using System.Linq;
+﻿using System.IO;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using XrayUI.Models;
 
 namespace XrayUI.Services
 {
-    public sealed class PresetImportService
+    public sealed class PresetImportService(SettingsService settings)
     {
-        private readonly SettingsService _settings;
-
-        public PresetImportService(SettingsService settings)
-        {
-            _settings = settings;
-        }
-
         public static bool PresetExists() =>
             File.Exists(PresetPaths.ServersFile)
             || File.Exists(PresetPaths.SettingsFile)
@@ -24,7 +15,7 @@ namespace XrayUI.Services
         public async Task<PresetImportResult> ApplyAsync()
         {
             var importedServers = await TryReplaceServersAsync().ConfigureAwait(false);
-            var settingsResult = await TryReplaceSettingsAsync().ConfigureAwait(false);
+            var (subscriptions, rules, advancedRouting) = await TryReplaceSettingsAsync().ConfigureAwait(false);
 
             // Replaces the files but never the enable switches, which are the recipient's own
             // state. A slot already switched on therefore starts running the restored config on
@@ -34,12 +25,7 @@ namespace XrayUI.Services
                 .CopyFromAsync(PresetPaths.ProfilesDir, overwrite: true)
                 .ConfigureAwait(false);
 
-            return new PresetImportResult(
-                importedServers,
-                settingsResult.Subscriptions,
-                settingsResult.CustomRules,
-                settingsResult.AdvancedRouting,
-                importedProfiles);
+            return new(importedServers, subscriptions, rules, advancedRouting, importedProfiles);
         }
 
         private async Task<int> TryReplaceServersAsync()
@@ -52,7 +38,7 @@ namespace XrayUI.Services
                 AppJsonSerializerContext.Default.ListServerEntry,
                 "PresetImport").ConfigureAwait(false);
 
-            await _settings.SaveServersAsync(preset).ConfigureAwait(false);
+            await settings.SaveServersAsync(preset).ConfigureAwait(false);
             return preset.Count;
         }
 
@@ -68,7 +54,7 @@ namespace XrayUI.Services
                 AppJsonSerializerContext.Default.PresetSettings,
                 "PresetImport").ConfigureAwait(false);
 
-            var target = await _settings.LoadSettingsAsync().ConfigureAwait(false);
+            var target = await settings.LoadSettingsAsync().ConfigureAwait(false);
 
             if (target.IsFailedLoadFallback)
             {
@@ -81,19 +67,13 @@ namespace XrayUI.Services
                 target = new AppSettings();
             }
 
-            target.Subscriptions = preset.Subscriptions is { Count: > 0 }
-                ? preset.Subscriptions
-                    .Select(subscription => subscription.ToSubscription())
-                    .ToList()
+            target.Subscriptions = preset.Subscriptions is { Count: > 0 } subscriptions
+                ? subscriptions.ConvertAll(static sub => sub.ToSubscription())
                 : null;
-
-            target.CustomRules = preset.CustomRules is { Count: > 0 }
-                ? preset.CustomRules.ToList()
-                : null;
-
+            target.CustomRules = preset.CustomRules is { Count: > 0 } rules ? [.. rules] : null;
             target.AdvancedRouting = preset.AdvancedRouting?.DeepClone() as JsonObject;
 
-            await _settings.SaveSettingsAsync(target).ConfigureAwait(false);
+            await settings.SaveSettingsAsync(target).ConfigureAwait(false);
 
             return (
                 target.Subscriptions?.Count ?? 0,

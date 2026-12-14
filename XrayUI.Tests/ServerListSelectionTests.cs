@@ -10,7 +10,7 @@ namespace XrayUI.Tests
         private readonly ServerListViewModel _list = new();
         private readonly ServerEntry _first = new();
         private readonly ServerEntry _second = new();
-        private readonly List<ServerEntry?> _changes = new();
+        private readonly List<ServerEntry?> _changes = [];
         private ServerEntry? _listItem;
         private int _resets;
 
@@ -63,7 +63,7 @@ namespace XrayUI.Tests
             _list.ReplaceVisibleServers([_first, _second]);
 
             Assert.Same(original, _list.VisibleServers);
-            Assert.Equal(new[] { _first, _second }, original);
+            Assert.Equal([_first, _second], original);
             Assert.Same(_second, _listItem);
             Assert.Equal(2, _resets);
             Assert.Empty(_changes);
@@ -123,7 +123,7 @@ namespace XrayUI.Tests
         public void LargeRefresh_PublishesOneResetWithTheCompleteList()
         {
             var next = Enumerable.Range(0, 1000).Select(_ => new ServerEntry()).ToArray();
-            var properties = new List<string?>();
+            List<string?> properties = [];
             ((INotifyPropertyChanged)_list.VisibleServers).PropertyChanged += (_, e) => properties.Add(e.PropertyName);
             _list.VisibleServers.CollectionChanged += (_, e) =>
             {
@@ -142,7 +142,7 @@ namespace XrayUI.Tests
         [Fact]
         public void Reorder_RaisesMoveAndKeepsTheSelectedInstance()
         {
-            var actions = new List<NotifyCollectionChangedAction>();
+            List<NotifyCollectionChangedAction> actions = [];
             _list.VisibleServers.CollectionChanged += (_, e) => actions.Add(e.Action);
 
             _list.VisibleServers.Move(1, 0);

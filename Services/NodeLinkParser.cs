@@ -43,17 +43,7 @@ namespace XrayUI.Services
 
         private static ServerEntry? ParseSs(string link)
         {
-            // Strip scheme
-            var rest = link.Substring("ss://".Length);
-
-            // Extract fragment (name)
-            string name = string.Empty;
-            var hashIdx = rest.IndexOf('#');
-            if (hashIdx >= 0)
-            {
-                name = Uri.UnescapeDataString(rest.Substring(hashIdx + 1));
-                rest = rest.Substring(0, hashIdx);
-            }
+            var (rest, name) = SplitFragment(link["ss://".Length..]);
 
             // SS share links may carry a query (e.g. ?type=tcp from cross-protocol generators).
             // We ignore unknown params, but reject SIP003 plugin links — xray-core has no
@@ -61,105 +51,51 @@ namespace XrayUI.Services
             var queryIdx = rest.IndexOf('?');
             if (queryIdx >= 0)
             {
-                var query = ParseQuery(rest.Substring(queryIdx));
-                if (query.ContainsKey("plugin"))
+                var query = new LinkQuery(rest[queryIdx..]);
+                if (query["plugin"] is not null)
                     return null;
-                rest = rest.Substring(0, queryIdx);
+                rest = rest[..queryIdx];
             }
 
-            // Try SIP002: BASE64(method:password)@host:port
-            // Look for '@' that separates the base64 userinfo from host:port
-            // The base64 part must NOT contain '@' — so find last '@' and try decoding left side
-            string method, password, host;
-            int port;
-
-            int atIdx = rest.LastIndexOf('@');
-            if (atIdx > 0)
+            string credentials, hostPart;
+            var at = rest.LastIndexOf('@');
+            if (at > 0)
             {
-                // SIP002 candidate
-                var userinfoPart = rest.Substring(0, atIdx);
-                var hostPart     = rest.Substring(atIdx + 1);
-
-                // SIP002 permits one optional '/' after the port. Query and fragment
-                // have already been handled; leave credentials untouched and reject
-                // non-empty paths instead of silently discarding their contents.
-                var slashIdx = hostPart.IndexOf('/');
-                if (slashIdx >= 0)
+                // SIP002 permits one trailing slash after the port, but no path.
+                hostPart = rest[(at + 1)..];
+                var slash = hostPart.IndexOf('/');
+                if (slash >= 0)
                 {
-                    if (slashIdx != hostPart.Length - 1)
-                        return null;
-                    hostPart = hostPart.Substring(0, slashIdx);
+                    if (slash != hostPart.Length - 1) return null;
+                    hostPart = hostPart[..slash];
                 }
 
-                var decoded = TryBase64Decode(userinfoPart);
-                if (decoded != null && decoded.Contains(':'))
-                {
-                    // Valid SIP002
-                    var colonIdx = decoded.IndexOf(':');
-                    method   = decoded.Substring(0, colonIdx);
-                    password = decoded.Substring(colonIdx + 1);
-                    (host, port) = SplitHostPort(hostPart);
-                }
-                else
-                {
-                    // Raw SIP002: method:password@host:port — userinfo may be percent-encoded.
-                    // SS2022 keys contain '+' '/' '=' which many generators escape as %2B %2F %3D.
-                    var unescaped = Uri.UnescapeDataString(userinfoPart);
-                    if (unescaped.Contains(':'))
-                    {
-                        var colonIdx = unescaped.IndexOf(':');
-                        method   = unescaped.Substring(0, colonIdx);
-                        password = unescaped.Substring(colonIdx + 1);
-                        (host, port) = SplitHostPort(hostPart);
-                    }
-                    else
-                    {
-                        return ParseSsLegacy(rest, name);
-                    }
-                }
+                // SIP002 normally encodes method:password as Base64. Raw SS2022
+                // credentials may instead percent-encode '+', '/' and '='.
+                var userInfo = rest[..at];
+                var decoded = TryBase64Decode(userInfo);
+                credentials = decoded?.Contains(':') == true ? decoded : Uri.UnescapeDataString(userInfo);
             }
             else
             {
-                // Legacy: entire string is BASE64(method:password@host:port)
-                return ParseSsLegacy(rest, name);
+                // Legacy links encode the entire method:password@host:port.
+                if (TryBase64Decode(rest) is not { } decoded) return null;
+                at = decoded.LastIndexOf('@');
+                if (at < 0) return null;
+                credentials = decoded[..at];
+                hostPart = decoded[(at + 1)..];
             }
 
-            return new ServerEntry
-            {
-                Name       = name,
-                Protocol   = "ss",
-                Encryption = method,
-                Password   = password,
-                Host       = host,
-                Port       = port,
-                Network    = "tcp"
-            };
-        }
+            var colon = credentials.IndexOf(':');
+            if (colon < 0) return null;
 
-        private static ServerEntry? ParseSsLegacy(string base64Part, string name)
-        {
-            var decoded = TryBase64Decode(base64Part);
-            if (decoded == null) return null;
-
-            // format: method:password@host:port
-            var atIdx = decoded.LastIndexOf('@');
-            if (atIdx < 0) return null;
-
-            var userinfo  = decoded.Substring(0, atIdx);
-            var hostPart  = decoded.Substring(atIdx + 1);
-            var colonIdx  = userinfo.IndexOf(':');
-            if (colonIdx < 0) return null;
-
-            var method   = userinfo.Substring(0, colonIdx);
-            var password = userinfo.Substring(colonIdx + 1);
             var (host, port) = SplitHostPort(hostPart);
-
             return new ServerEntry
             {
                 Name       = name,
                 Protocol   = "ss",
-                Encryption = method,
-                Password   = password,
+                Encryption = credentials[..colon],
+                Password   = credentials[(colon + 1)..],
                 Host       = host,
                 Port       = port,
                 Network    = "tcp"
@@ -170,9 +106,7 @@ namespace XrayUI.Services
 
         private static ServerEntry? ParseVmess(string link)
         {
-            var base64 = link.Substring("vmess://".Length);
-            var json   = TryBase64Decode(base64);
-            if (json == null) return null;
+            if (TryBase64Decode(link["vmess://".Length..]) is not { } json) return null;
 
             using var doc  = JsonDocument.Parse(json);
             var root = doc.RootElement;
@@ -185,11 +119,7 @@ namespace XrayUI.Services
                        : int.TryParse(v.GetString(), out int n) ? n : def)
                     : def;
 
-            var net      = GetStr("net", "tcp");
-            var tls      = GetStr("tls", "");
-            var security = tls == "tls" ? "tls" : "none";
-            var allowInsecure = IsTruthy(GetStr("allowInsecure")) || IsTruthy(GetStr("insecure"));
-            var finalmask = FinalmaskJson.NormalizeForStorage(GetStr("fm", GetStr("finalmask")));
+            var security = GetStr("tls") == "tls" ? "tls" : "none";
 
             return new ServerEntry
             {
@@ -199,15 +129,15 @@ namespace XrayUI.Services
                 Port        = GetInt("port"),
                 Uuid        = GetStr("id"),
                 AlterId     = GetInt("aid"),
-                Network     = net,
+                Network     = GetStr("net", "tcp"),
                 Path        = GetStr("path"),
                 WsHost      = GetStr("host"),
                 Security    = security,
                 Sni         = GetStr("sni"),
                 Fingerprint = GetStr("fp"),
-                AllowInsecure = allowInsecure,
-                Finalmask   = finalmask,
-                Encryption  = security == "tls" ? "TLS" : "None"
+                AllowInsecure = IsTruthy(GetStr("allowInsecure")) || IsTruthy(GetStr("insecure")),
+                Finalmask   = FinalmaskJson.NormalizeForStorage(GetStr("fm", GetStr("finalmask"))),
+                Encryption  = ServerEntry.GetEncryptionLabel(security)
             };
         }
 
@@ -216,75 +146,47 @@ namespace XrayUI.Services
         private static ServerEntry? ParseVless(string link)
         {
             // vless://uuid@host:port?params#name
-            var uri  = new Uri(link);
-            var uuid = uri.UserInfo;
-            var host = uri.Host;
-            var port = uri.Port;
-            var name = string.IsNullOrEmpty(uri.Fragment)
-                ? string.Empty
-                : Uri.UnescapeDataString(uri.Fragment.TrimStart('#'));
-
-            var query = ParseQuery(uri.Query);
-
-            var network  = Q(query, "type") ?? "tcp";
-            var security = Q(query, "security") ?? "none";
-            var sni      = Q(query, "sni") ?? Q(query, "servername") ?? string.Empty;
-            var fp       = Q(query, "fp") ?? string.Empty;
-            var pk       = Q(query, "pbk") ?? string.Empty;
-            var sid      = Q(query, "sid") ?? string.Empty;
-            var spx      = Q(query, "spx") ?? string.Empty;
-            var path     = Q(query, "path") ?? Q(query, "serviceName") ?? string.Empty;
-            var wsHost   = Q(query, "host") ?? string.Empty;
-            var flow     = Q(query, "flow") ?? string.Empty;
-            var vlessEncryption = Q(query, "encryption") ?? string.Empty;
-            var echConfigList = Q(query, "echConfigList") ?? Q(query, "ech") ?? string.Empty;
-            var echForceQuery = EchSettings.NormalizeForceQuery(
-                Q(query, "echForceQuery") ?? Q(query, "echfq"));
-            var finalmask = FinalmaskJson.NormalizeForStorage(Q(query, "fm"));
-            var allowInsecure = IsTruthy(Q(query, "allowInsecure")) || IsTruthy(Q(query, "insecure"));
+            var uri = new Uri(link);
+            var query = new LinkQuery(uri.Query);
+            var network  = query["type"] ?? "tcp";
+            var security = query["security"] ?? "none";
+            var vlessEncryption = query["encryption"] ?? string.Empty;
+            var publicKey = query["pbk"] ?? string.Empty;
 
             // The core refuses REALITY without a public key, so such a link is unusable.
             if (string.Equals(security, "reality", StringComparison.OrdinalIgnoreCase)
-                && string.IsNullOrWhiteSpace(pk))
+                && string.IsNullOrWhiteSpace(publicKey))
                 return null;
 
             // Gated on xhttp: grpc links reuse the "mode" key for gun/multi. Case-insensitive
             // because network keeps the URI's original casing (only the builder lowercases).
-            var xhttpMode  = string.Empty;
-            var xhttpExtra = string.Empty;
-            if (string.Equals(network, "xhttp", StringComparison.OrdinalIgnoreCase))
-            {
-                xhttpMode  = XhttpSettings.NormalizeMode(Q(query, "mode"));
-                xhttpExtra = FinalmaskJson.NormalizeForStorage(Q(query, "extra"));
-            }
+            var isXhttp = string.Equals(network, "xhttp", StringComparison.OrdinalIgnoreCase);
 
             return new ServerEntry
             {
-                Name        = name,
+                Name        = LinkName(uri),
                 Protocol    = "vless",
-                Host        = host,
-                Port        = port,
-                Uuid        = uuid,
+                Host        = uri.Host,
+                Port        = uri.Port,
+                Uuid        = uri.UserInfo,
                 Network     = network,
                 Security    = security,
-                Sni         = sni,
-                Fingerprint = fp,
-                AllowInsecure = allowInsecure,
-                EchConfigList = echConfigList,
-                EchForceQuery = echForceQuery,
-                PublicKey   = pk,
-                ShortId     = sid,
-                SpiderX     = spx,
-                Path        = path,
-                WsHost      = wsHost,
-                XhttpMode   = xhttpMode,
-                XhttpExtra  = xhttpExtra,
-                Flow        = flow,
+                Sni         = query["sni", "servername"] ?? string.Empty,
+                Fingerprint = query["fp"] ?? string.Empty,
+                AllowInsecure = query.AllowInsecure,
+                EchConfigList = query["echConfigList", "ech"] ?? string.Empty,
+                EchForceQuery = EchSettings.NormalizeForceQuery(query["echForceQuery", "echfq"]),
+                PublicKey   = publicKey,
+                ShortId     = query["sid"] ?? string.Empty,
+                SpiderX     = query["spx"] ?? string.Empty,
+                Path        = query["path", "serviceName"] ?? string.Empty,
+                WsHost      = query["host"] ?? string.Empty,
+                XhttpMode   = isXhttp ? XhttpSettings.NormalizeMode(query["mode"]) : string.Empty,
+                XhttpExtra  = isXhttp ? FinalmaskJson.NormalizeForStorage(query["extra"]) : string.Empty,
+                Flow        = query["flow"] ?? string.Empty,
                 VlessEncryption = vlessEncryption == "none" ? string.Empty : vlessEncryption,
-                Finalmask   = finalmask,
-                Encryption  = security == "reality" ? "Reality"
-                            : security == "tls"     ? "TLS"
-                                                    : "None"
+                Finalmask   = FinalmaskJson.NormalizeForStorage(query["fm"]),
+                Encryption  = ServerEntry.GetEncryptionLabel(security)
             };
         }
 
@@ -294,33 +196,23 @@ namespace XrayUI.Services
         {
             var (normalizedLink, addressPortRange) = SplitHysteria2PortRange(link);
 
-            var uri      = new Uri(normalizedLink);
-            var password = Uri.UnescapeDataString(uri.UserInfo);
-            var host     = uri.Host;
-            var port     = uri.Port;
-            var name     = string.IsNullOrEmpty(uri.Fragment)
-                ? string.Empty
-                : Uri.UnescapeDataString(uri.Fragment.TrimStart('#'));
-
-            var query = ParseQuery(uri.Query);
-            var sni   = Q(query, "sni") ?? string.Empty;
-            var finalmask = BuildHysteria2Finalmask(query, addressPortRange);
-            var allowInsecure = IsTruthy(Q(query, "allowInsecure")) || IsTruthy(Q(query, "insecure"));
+            var uri = new Uri(normalizedLink);
+            var query = new LinkQuery(uri.Query);
 
             return new ServerEntry
             {
-                Name       = name,
+                Name       = LinkName(uri),
                 Protocol   = "hysteria2",
-                Host       = host,
-                Port       = port,
-                Password   = password,
+                Host       = uri.Host,
+                Port       = uri.Port,
+                Password   = Uri.UnescapeDataString(uri.UserInfo),
                 Network    = "udp",
                 Security   = "tls",
-                Sni        = sni,
-                AllowInsecure = allowInsecure,
+                Sni        = query["sni"] ?? string.Empty,
+                AllowInsecure = query.AllowInsecure,
                 PinnedPeerCertSha256 =
-                    (Q(query, "pinSHA256") ?? Q(query, "pinnedPeerCertSha256") ?? string.Empty).Trim(),
-                Finalmask  = finalmask,
+                    (query["pinSHA256", "pinnedPeerCertSha256"] ?? string.Empty).Trim(),
+                Finalmask  = BuildHysteria2Finalmask(query, addressPortRange),
                 Encryption = "TLS"
             };
         }
@@ -341,9 +233,9 @@ namespace XrayUI.Services
             if (authorityEnd < 0) authorityEnd = link.Length;
 
             // Auth may itself contain ':' and '@', so the host starts after the LAST '@'.
-            var authority = link.Substring(schemeEnd, authorityEnd - schemeEnd);
+            var authority = link.AsSpan()[schemeEnd..authorityEnd];
             var hostStart = schemeEnd + authority.LastIndexOf('@') + 1;
-            var hostPort  = link.Substring(hostStart, authorityEnd - hostStart);
+            var hostPort  = link[hostStart..authorityEnd];
 
             int colon;
             if (hostPort.StartsWith('['))
@@ -371,23 +263,20 @@ namespace XrayUI.Services
             return (string.Concat(link.AsSpan(0, portStart), firstPort, link.AsSpan(authorityEnd)), portPart);
         }
 
-        private static string BuildHysteria2Finalmask(Dictionary<string, string> query, string? addressPortRange)
+        private static string BuildHysteria2Finalmask(LinkQuery query, string? addressPortRange)
         {
-            var finalmask = FinalmaskJson.NormalizeForStorage(
-                Q(query, "fm") ?? Q(query, "finalmask"));
+            var finalmask = FinalmaskJson.NormalizeForStorage(query["fm", "finalmask"]);
 
-            var obfs = Q(query, "obfs");
+            var obfs = query["obfs"];
             if (string.Equals(obfs, "salamander", StringComparison.OrdinalIgnoreCase))
             {
-                var obfsPassword = Q(query, "obfs-password")
-                                   ?? Q(query, "obfs_password")
-                                   ?? Q(query, "obfsPassword");
+                var obfsPassword = query["obfs-password", "obfs_password", "obfsPassword"];
                 if (obfsPassword is not null)
                     finalmask = FinalmaskJson.AddHysteria2SalamanderMask(finalmask, obfsPassword);
             }
 
             // Query param wins over the address form — a client that emits both meant the param.
-            var ports = Q(query, "mport") ?? Q(query, "ports") ?? addressPortRange;
+            var ports = query["mport", "ports"] ?? addressPortRange;
             if (!string.IsNullOrWhiteSpace(ports))
                 finalmask = FinalmaskJson.AddHysteria2UdpHop(finalmask, ports);
 
@@ -398,47 +287,31 @@ namespace XrayUI.Services
 
         private static ServerEntry? ParseTrojan(string link)
         {
-            var uri      = new Uri(link);
+            var uri = new Uri(link);
             var password = Uri.UnescapeDataString(uri.UserInfo);
             if (string.IsNullOrEmpty(password)) return null;
 
-            var host = uri.Host;
-            var port = uri.Port > 0 ? uri.Port : 443;
-            var name = string.IsNullOrEmpty(uri.Fragment)
-                ? string.Empty
-                : Uri.UnescapeDataString(uri.Fragment.TrimStart('#'));
-
-            var query = ParseQuery(uri.Query);
-            var network = NormalizeTrojanNetwork(
-                Q(query, "type") ?? Q(query, "network") ?? "tcp");
-            var security = Q(query, "security");
+            var query = new LinkQuery(uri.Query);
+            var network = NormalizeTrojanNetwork(query["type", "network"] ?? "tcp");
+            var security = query["security"];
             security = string.IsNullOrWhiteSpace(security) ? "tls" : security.ToLowerInvariant();
-
-            var sni    = Q(query, "sni") ?? Q(query, "servername") ?? Q(query, "peer") ?? string.Empty;
-            var fp     = Q(query, "fp") ?? string.Empty;
-            var path   = Q(query, "path") ?? Q(query, "serviceName") ?? string.Empty;
-            var wsHost = Q(query, "host") ?? string.Empty;
-            var finalmask = FinalmaskJson.NormalizeForStorage(Q(query, "fm"));
-            var allowInsecure = IsTruthy(Q(query, "allowInsecure")) || IsTruthy(Q(query, "insecure"));
 
             return new ServerEntry
             {
-                Name          = name,
+                Name          = LinkName(uri),
                 Protocol      = "trojan",
-                Host          = host,
-                Port          = port,
+                Host          = uri.Host,
+                Port          = uri.Port > 0 ? uri.Port : 443,
                 Password      = password,
                 Network       = network,
                 Security      = security,
-                Sni           = sni,
-                Fingerprint   = fp,
-                AllowInsecure = allowInsecure,
-                Path          = path,
-                WsHost        = wsHost,
-                Finalmask     = finalmask,
-                Encryption    = security == "reality" ? "Reality"
-                              : security == "tls"     ? "TLS"
-                                                      : "None"
+                Sni           = query["sni", "servername", "peer"] ?? string.Empty,
+                Fingerprint   = query["fp"] ?? string.Empty,
+                AllowInsecure = query.AllowInsecure,
+                Path          = query["path", "serviceName"] ?? string.Empty,
+                WsHost        = query["host"] ?? string.Empty,
+                Finalmask     = FinalmaskJson.NormalizeForStorage(query["fm"]),
+                Encryption    = ServerEntry.GetEncryptionLabel(security)
             };
         }
 
@@ -450,55 +323,44 @@ namespace XrayUI.Services
             // userinfo (percent-encoded). anytls is always TCP, but Xray dials it under either
             // TLS or REALITY: the official scheme predates reality and omits it, so generators
             // reuse the VLESS reality keys (security=reality&pbk=&sid=&spx=).
-            var uri      = new Uri(link);
+            var uri = new Uri(link);
             var password = Uri.UnescapeDataString(uri.UserInfo);
             if (string.IsNullOrEmpty(password)) return null;
 
-            var host = uri.Host;
-            var port = uri.Port > 0 ? uri.Port : 443;
-            var name = string.IsNullOrEmpty(uri.Fragment)
-                ? string.Empty
-                : Uri.UnescapeDataString(uri.Fragment.TrimStart('#'));
-
-            var query = ParseQuery(uri.Query);
+            var query = new LinkQuery(uri.Query);
             // Anything but REALITY is TLS: anytls never runs in plaintext.
-            bool isReality = string.Equals(Q(query, "security"), "reality", StringComparison.OrdinalIgnoreCase);
-            var publicKey = isReality ? Q(query, "pbk") ?? string.Empty : string.Empty;
+            bool isReality = string.Equals(query["security"], "reality", StringComparison.OrdinalIgnoreCase);
+            var publicKey = isReality ? query["pbk"] ?? string.Empty : string.Empty;
             // The core refuses REALITY without a public key, so such a link is unusable.
             if (isReality && string.IsNullOrWhiteSpace(publicKey)) return null;
 
-            var sni   = Q(query, "sni") ?? Q(query, "servername") ?? string.Empty;
             // fp/pbk/sid/spx/hpkp/fm go past the two-parameter (sni/insecure) anytls scheme; a
             // stock anytls client ignores the extras, but they let reality/SNI-masquerade/
             // finalmask survive a share round-trip.
-            var fp    = Q(query, "fp") ?? string.Empty;
-            var finalmask = FinalmaskJson.NormalizeForStorage(Q(query, "fm"));
-            var allowInsecure = IsTruthy(Q(query, "insecure")) || IsTruthy(Q(query, "allowInsecure"));
-
             return new ServerEntry
             {
-                Name          = name,
+                Name          = LinkName(uri),
                 Protocol      = "anytls",
-                Host          = host,
-                Port          = port,
+                Host          = uri.Host,
+                Port          = uri.Port > 0 ? uri.Port : 443,
                 Password      = password,
                 Network       = "tcp",
                 Security      = isReality ? "reality" : "tls",
-                Sni           = sni,
-                Fingerprint   = fp,
-                AllowInsecure = allowInsecure,
+                Sni           = query["sni", "servername"] ?? string.Empty,
+                Fingerprint   = query["fp"] ?? string.Empty,
+                AllowInsecure = query.AllowInsecure,
                 // REALITY authenticates by public key and has no tlsSettings, so pbk/sid/spx and
                 // the cert pin are mutually exclusive by construction.
                 PublicKey     = publicKey,
-                ShortId       = isReality ? (Q(query, "sid") ?? string.Empty) : string.Empty,
-                SpiderX       = isReality ? (Q(query, "spx") ?? string.Empty) : string.Empty,
+                ShortId       = isReality ? query["sid"] ?? string.Empty : string.Empty,
+                SpiderX       = isReality ? query["spx"] ?? string.Empty : string.Empty,
                 // hpkp is mihomo's key for the pin (hex SHA-256, the same value); pinSHA256 is
                 // hysteria2's spelling, accepted too. Losing it would leave an insecure=1 link
                 // with no verification at all, while the core enforces a pin even then.
                 PinnedPeerCertSha256 = isReality
                     ? string.Empty
-                    : (Q(query, "hpkp") ?? Q(query, "pinSHA256") ?? Q(query, "pinnedPeerCertSha256") ?? string.Empty).Trim(),
-                Finalmask     = finalmask,
+                    : (query["hpkp", "pinSHA256", "pinnedPeerCertSha256"] ?? string.Empty).Trim(),
+                Finalmask     = FinalmaskJson.NormalizeForStorage(query["fm"]),
                 Encryption    = isReality ? "Reality" : "TLS"
             };
         }
@@ -510,20 +372,12 @@ namespace XrayUI.Services
         // a path) are rejected rather than imported with mangled credentials.
         private static ServerEntry? ParseSocks5(string link)
         {
-            var rest = link.Substring("socks5://".Length);
-
-            string name = string.Empty;
-            var hashIdx = rest.IndexOf('#');
-            if (hashIdx >= 0)
-            {
-                name = Uri.UnescapeDataString(rest.Substring(hashIdx + 1));
-                rest = rest.Substring(0, hashIdx);
-            }
+            var (rest, name) = SplitFragment(link["socks5://".Length..]);
 
             // RFC 3986: the authority ends at the first '/' or '?'. Only a lone trailing '/'
             // may follow it.
             if (rest.EndsWith('/'))
-                rest = rest.Substring(0, rest.Length - 1);
+                rest = rest[..^1];
             if (rest.IndexOfAny(['/', '?']) >= 0)
                 return null;
 
@@ -533,12 +387,12 @@ namespace XrayUI.Services
             if (atIdx >= 0)
             {
                 // Split on the raw ':' so a percent-encoded colon in the username survives.
-                var userinfo = rest.Substring(0, atIdx).Split(':', 2);
+                var userinfo = rest[..atIdx].Split(':', 2);
                 username = Uri.UnescapeDataString(userinfo[0]);
                 if (userinfo.Length > 1)
                     password = Uri.UnescapeDataString(userinfo[1]);
 
-                rest = rest.Substring(atIdx + 1);
+                rest = rest[(atIdx + 1)..];
             }
 
             if (!TrySplitStrictHostPort(rest, out var host, out var port))
@@ -564,15 +418,16 @@ namespace XrayUI.Services
             port = 0;
 
             // "[ipv6]:port" or "dns-or-ipv4:port". An empty host or port fails the checks below.
-            string hostText, portText;
+            string hostText;
+            ReadOnlySpan<char> portText;
             if (hostPort.StartsWith('['))
             {
                 var close = hostPort.IndexOf("]:", StringComparison.Ordinal);
                 if (close < 0)
                     return false;
 
-                hostText = hostPort.Substring(1, close - 1);
-                portText = hostPort.Substring(close + 2);
+                hostText = hostPort[1..close];
+                portText = hostPort.AsSpan(close + 2);
                 if (Uri.CheckHostName(hostText) != UriHostNameType.IPv6)
                     return false;
             }
@@ -582,8 +437,8 @@ namespace XrayUI.Services
                 if (colonIdx < 0)
                     return false;
 
-                hostText = hostPort.Substring(0, colonIdx);
-                portText = hostPort.Substring(colonIdx + 1);
+                hostText = hostPort[..colonIdx];
+                portText = hostPort.AsSpan(colonIdx + 1);
                 if (Uri.CheckHostName(hostText) is not (UriHostNameType.Dns or UriHostNameType.IPv4))
                     return false;
             }
@@ -619,31 +474,47 @@ namespace XrayUI.Services
 
         // ── Query string helpers ──────────────────────────────────────────────
 
-        private static Dictionary<string, string> ParseQuery(string query)
+        private static (string Body, string Name) SplitFragment(string text)
         {
-            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (string.IsNullOrEmpty(query)) return d;
-
-            var raw = query.TrimStart('?');
-            foreach (var part in raw.Split('&', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var eqIdx = part.IndexOf('=');
-                if (eqIdx < 0)
-                {
-                    d[Uri.UnescapeDataString(part)] = string.Empty;
-                }
-                else
-                {
-                    var key = Uri.UnescapeDataString(part.Substring(0, eqIdx));
-                    var val = Uri.UnescapeDataString(part.Substring(eqIdx + 1));
-                    d[key] = val;
-                }
-            }
-            return d;
+            var hash = text.IndexOf('#');
+            return hash < 0
+                ? (text, string.Empty)
+                : (text[..hash], Uri.UnescapeDataString(text[(hash + 1)..]));
         }
 
-        private static string? Q(Dictionary<string, string> query, string key)
-            => query.GetValueOrDefault(key);
+        private static string LinkName(Uri uri) => Uri.UnescapeDataString(uri.Fragment.TrimStart('#'));
+
+        private readonly struct LinkQuery
+        {
+            private readonly Dictionary<string, string> _values = [with(StringComparer.OrdinalIgnoreCase)];
+
+            public LinkQuery(string query)
+            {
+                if (query.Length == 0) return;
+
+                foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var separator = part.IndexOf('=');
+                    var key = separator < 0 ? part : part[..separator];
+                    _values[Uri.UnescapeDataString(key)] = separator < 0
+                        ? string.Empty
+                        : Uri.UnescapeDataString(part[(separator + 1)..]);
+                }
+            }
+
+            // Earlier spellings take precedence, even when their value is explicitly empty.
+            public string? this[params ReadOnlySpan<string> keys]
+            {
+                get
+                {
+                    foreach (var key in keys)
+                        if (_values.TryGetValue(key, out var value)) return value;
+                    return null;
+                }
+            }
+
+            public bool AllowInsecure => IsTruthy(this["allowInsecure"]) || IsTruthy(this["insecure"]);
+        }
 
         private static bool IsTruthy(string? value)
             => !string.IsNullOrWhiteSpace(value)
@@ -666,14 +537,11 @@ namespace XrayUI.Services
             if (hostPort.StartsWith("["))
             {
                 var close = hostPort.IndexOf(']');
-                var h     = hostPort.Substring(1, close - 1);
-                var p     = int.Parse(hostPort.Substring(close + 2));
-                return (h, p);
+                return (hostPort[1..close], int.Parse(hostPort.AsSpan(close + 2)));
             }
 
-            var idx = hostPort.LastIndexOf(':');
-            if (idx < 0) return (hostPort, 0);
-            return (hostPort.Substring(0, idx), int.Parse(hostPort.Substring(idx + 1)));
+            var colon = hostPort.LastIndexOf(':');
+            return colon < 0 ? (hostPort, 0) : (hostPort[..colon], int.Parse(hostPort.AsSpan(colon + 1)));
         }
     }
 }

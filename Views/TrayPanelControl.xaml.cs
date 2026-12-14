@@ -42,7 +42,7 @@ namespace XrayUI.Views
         private bool _glyphShowsConnected;
         private Storyboard? _glyphMorph;
         private long _enabledToken;
-        private readonly Dictionary<SelectorItem, TrayNodeItem> _realizedNodes = new();
+        private readonly Dictionary<SelectorItem, TrayNodeItem> _realizedNodes = [];
 
         public TrayPanelViewModel ViewModel { get; }
 

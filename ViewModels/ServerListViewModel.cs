@@ -102,9 +102,9 @@ namespace XrayUI.ViewModels
         private readonly SemaphoreSlim      _settingsWriteLock = new(1, 1);
         private readonly SemaphoreSlim      _serversWriteLock  = new(1, 1);
         private readonly SubscriptionRefreshBatchRunner _subscriptionRefreshRunner = new();
-        private readonly HashSet<string> _refreshingSubscriptionIds = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _refreshingSubscriptionIds = [with(StringComparer.Ordinal)];
         private const int MaxConcurrentProbes = 16;
-        private readonly List<ServerEntry> _selectedServers = new();
+        private readonly List<ServerEntry> _selectedServers = [];
         private bool _disposed;
 
         // ── Grouping state ────────────────────────────────────────────────────
@@ -114,10 +114,10 @@ namespace XrayUI.ViewModels
         // otherwise fire RebuildGroupedView again right before RebuildAll's own final
         // call, rebuilding the visible list twice per change.
         private bool _rebuildAllInProgress;
-        private List<SubscriptionEntry> _knownSubscriptions = new();
+        private List<SubscriptionEntry> _knownSubscriptions = [];
         private bool _scheduledRefreshRunning;
 
-        public ObservableCollection<ServerGroupChip> GroupChips { get; } = new();
+        public ObservableCollection<ServerGroupChip> GroupChips { get; } = [];
 
         public ServerListViewModel(IDialogService dialogs, SettingsService settings, LatencyProbeService latencyProbe, RealLatencyProbeService realLatencyProbe)
         {
@@ -125,9 +125,8 @@ namespace XrayUI.ViewModels
             _settings = settings;
             _latencyProbe = latencyProbe;
             _realLatencyProbe = realLatencyProbe;
-            Servers = new ObservableCollection<ServerEntry>();
+            Servers = [];
             SearchQuery = string.Empty;
-            LatencyTestMode = "real";
 
             ProtocolColorStore.ColorsChanged += OnProtocolColorsChanged;
         }
@@ -157,15 +156,11 @@ namespace XrayUI.ViewModels
         public partial ObservableCollection<ServerEntry> Servers { get; set; }
 
         partial void OnServersChanging(ObservableCollection<ServerEntry> oldValue, ObservableCollection<ServerEntry> newValue)
-        {
-            if (oldValue is not null)
-                oldValue.CollectionChanged -= OnServersCollectionChanged;
-        }
+            => oldValue?.CollectionChanged -= OnServersCollectionChanged;
 
         partial void OnServersChanged(ObservableCollection<ServerEntry> value)
         {
-            if (value is not null)
-                value.CollectionChanged += OnServersCollectionChanged;
+            value?.CollectionChanged += OnServersCollectionChanged;
             NotifySelectedServerRunStateChanged();
         }
 
@@ -276,9 +271,8 @@ namespace XrayUI.ViewModels
 
         partial void OnSelectedServerChanged(ServerEntry? value)
         {
-            SetSelectedServers(value is null
-                ? Array.Empty<ServerEntry>()
-                : new[] { value });
+            ServerEntry[] selection = value is null ? [] : [value];
+            SetSelectedServers(selection);
             _persistSelectionChain = PersistSelectedServerIdAsync(_persistSelectionChain, value?.Id);
         }
 
@@ -364,8 +358,8 @@ namespace XrayUI.ViewModels
         }
 
         private List<ServerEntry> GetSelectedServersSnapshot() => _selectedServers.Count > 0
-            ? _selectedServers.ToList()
-            : SelectedServer is null ? new List<ServerEntry>() : new List<ServerEntry> { SelectedServer };
+            ? [.. _selectedServers]
+            : SelectedServer is { } server ? [server] : [];
 
         public void SetSelectedServers(IReadOnlyList<ServerEntry> selectedServers)
         {
@@ -401,9 +395,7 @@ namespace XrayUI.ViewModels
             var settingsTask = _settings.LoadSettingsAsync();
             await Task.WhenAll(listTask, settingsTask);
 
-            _knownSubscriptions = settingsTask.Result.Subscriptions != null
-                ? new List<SubscriptionEntry>(settingsTask.Result.Subscriptions)
-                : new List<SubscriptionEntry>();
+            _knownSubscriptions = settingsTask.Result.Subscriptions is { } subscriptions ? [.. subscriptions] : [];
 
             MutateServersInBatch(() =>
             {
@@ -464,7 +456,7 @@ namespace XrayUI.ViewModels
                 var newOrder = VisibleServers.ToList();
                 if (newOrder.Count > 0)
                 {
-                    var positions = new Dictionary<ServerEntry, int>(Servers.Count);
+                    Dictionary<ServerEntry, int> positions = [with(capacity: Servers.Count)];
                     for (int i = 0; i < Servers.Count; i++)
                         positions[Servers[i]] = i;
 
@@ -548,22 +540,18 @@ namespace XrayUI.ViewModels
 
         private void RebuildGroupChips()
         {
-            // Single pass: count servers grouped by SubscriptionId (empty/null → ungrouped bucket).
-            var countsBySub = new Dictionary<string, int>(StringComparer.Ordinal);
-            int ungroupedCount = 0;
+            // Only membership matters. Duplicate subscription IDs may refer to multiple rows.
+            HashSet<string> subscriptionIds = [with(StringComparer.Ordinal)];
+            bool hasUngrouped = false;
             bool hasFavorites = false;
-            foreach (var s in Servers)
+            foreach (var server in Servers)
             {
-                hasFavorites |= s.IsFavorite;
-                if (string.IsNullOrEmpty(s.SubscriptionId))
-                    ungroupedCount++;
+                hasFavorites |= server.IsFavorite;
+                if (string.IsNullOrEmpty(server.SubscriptionId))
+                    hasUngrouped = true;
                 else
-                    countsBySub[s.SubscriptionId] = countsBySub.GetValueOrDefault(s.SubscriptionId) + 1;
+                    subscriptionIds.Add(server.SubscriptionId);
             }
-
-            var knownIds = new HashSet<string>(
-                _knownSubscriptions.Where(k => !string.IsNullOrEmpty(k.Id)).Select(k => k.Id!),
-                StringComparer.Ordinal);
 
             var previouslySelectedKey = ChipKey(SelectedChip);
             GroupChips.Clear();
@@ -585,8 +573,7 @@ namespace XrayUI.ViewModels
 
             foreach (var sub in _knownSubscriptions)
             {
-                if (string.IsNullOrEmpty(sub.Id)) continue;
-                if (!countsBySub.TryGetValue(sub.Id, out var count)) continue;
+                if (!subscriptionIds.Contains(sub.Id)) continue;
                 GroupChips.Add(new ServerGroupChip
                 {
                     Kind           = ServerGroupChip.ChipKind.Subscription,
@@ -598,9 +585,9 @@ namespace XrayUI.ViewModels
 
             // Surface orphan subscription IDs (present on nodes but not in _knownSubscriptions)
             // so users can find and clean up nodes left behind by a deleted subscription.
-            foreach (var (id, count) in countsBySub)
+            subscriptionIds.ExceptWith(_knownSubscriptions.Select(static sub => sub.Id));
+            foreach (var id in subscriptionIds)
             {
-                if (knownIds.Contains(id)) continue;
                 GroupChips.Add(new ServerGroupChip
                 {
                     Kind           = ServerGroupChip.ChipKind.Subscription,
@@ -610,7 +597,7 @@ namespace XrayUI.ViewModels
                 });
             }
 
-            if (ungroupedCount > 0)
+            if (hasUngrouped)
             {
                 GroupChips.Add(new ServerGroupChip
                 {
@@ -755,24 +742,17 @@ namespace XrayUI.ViewModels
         // Business code (CLAUDE.md convention), set from the test button's right-click menu:
         //   "connect" → TCP handshake to the server endpoint (no core needed)
         //   "real"    → HTTP round-trip routed through a throwaway xray core (v2rayN "real delay")
-        // Seeded to "real" in the ctor — a TCP handshake says nothing about whether the node
-        // actually proxies traffic, so the useful number is the default. Keep the ctor seed and
-        // TestModeRealItem's IsChecked in ServerListControl.xaml in sync.
+        // Keep the default in sync with TestModeRealItem.IsChecked in ServerListControl.xaml.
         [ObservableProperty]
-        public partial string LatencyTestMode { get; set; }
+        public partial string LatencyTestMode { get; set; } = "real";
 
-		// Probes Probes Current group latency and writes the result onto each ServerEntry: the
-		// round-trip ms on success, or -1 for any failure (timeout/unreachable, shown as a
-		// single red label). The async command auto-disables while running, so the button is
-		// inert until the sweep finishes; results stream into the rows as each probe completes.
-		// LatencyTestMode picks the probe: "connect" = direct TCP handshake to the endpoint;
-		// "real" = a real HTTP round-trip through a throwaway xray core (v2rayN "real delay").
-		[RelayCommand]
+        // Results stream into the visible rows as each probe completes.
+        [RelayCommand]
         private async Task TestAllLatencies()
         {
             var servers = VisibleServers.ToList();
 
-			if (servers.Count == 0) return;
+            if (servers.Count == 0) return;
 
             IsTestingLatencies = true;
             _latencySortUnlocked = false;
@@ -851,7 +831,7 @@ namespace XrayUI.ViewModels
             server.IsTestingLatency = true;
             try
             {
-                await ProbeLatenciesAsync(new List<ServerEntry> { server });
+                await ProbeLatenciesAsync([server]);
             }
             catch (Exception ex)
             {
@@ -906,16 +886,14 @@ namespace XrayUI.ViewModels
             var text = await _dialogs.ShowImportLinkDialogAsync();
             if (text == null) return;
 
-            var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            int added = 0;
+            var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             ServerEntry? lastAdded = null;
 
             MutateServersInBatch(() =>
             {
                 foreach (var line in lines)
                 {
-                    var entry = NodeLinkParser.Parse(line.Trim());
-                    if (entry == null) continue;
+                    if (NodeLinkParser.Parse(line) is not { } entry) continue;
 
                     if (string.IsNullOrWhiteSpace(entry.Name))
                     {
@@ -925,11 +903,10 @@ namespace XrayUI.ViewModels
 
                     Servers.Add(entry);
                     lastAdded = entry;
-                    added++;
                 }
             });
 
-            if (added == 0)
+            if (lastAdded is null)
             {
                 await _dialogs.ShowErrorAsync(L.Import_ParseFailed, L.Import_ParseFailedMsg);
                 return;
@@ -950,7 +927,7 @@ namespace XrayUI.ViewModels
             IReadOnlyList<SubscriptionEntry> subscriptions,
             Action<int, int>? progress = null)
         {
-            var reserved = new List<SubscriptionEntry>(subscriptions.Count);
+            List<SubscriptionEntry> reserved = [with(capacity: subscriptions.Count)];
             foreach (var sub in subscriptions)
             {
                 if (_refreshingSubscriptionIds.Add(sub.Id))
@@ -1045,7 +1022,7 @@ namespace XrayUI.ViewModels
         {
             // Anchor everything first, then persist: the sweep only ever reads the in-memory
             // entries, so it must never observe a half-anchored list across the awaits below.
-            var anchored = new List<SubscriptionEntry>();
+            List<SubscriptionEntry> anchored = [];
             foreach (var sub in _knownSubscriptions)
             {
                 if (sub.IsAutoRefreshEnabled && !sub.LastRefreshAttempt.HasValue)
@@ -1330,7 +1307,7 @@ namespace XrayUI.ViewModels
 
                 // Preserve Ids for nodes that survived the refresh so LastAutoConnectServerId
                 // (and any other Id-based reference) keeps pointing at the same logical node.
-                var oldByIdentity = new Dictionary<string, Queue<ServerEntry>>(StringComparer.Ordinal);
+                Dictionary<string, Queue<ServerEntry>> oldByIdentity = [with(StringComparer.Ordinal)];
                 foreach (var s in removed)
                 {
                     var key = BuildNodeIdentityKey(s);
@@ -1342,15 +1319,14 @@ namespace XrayUI.ViewModels
                     matches.Enqueue(s);
                 }
 
-                var reusedIds = new HashSet<string>(StringComparer.Ordinal);
+                HashSet<string> reusedIds = [with(StringComparer.Ordinal)];
                 for (int i = 0; i < newEntries.Count; i++)
                 {
                     var e = newEntries[i];
                     if (!oldByIdentity.TryGetValue(BuildNodeIdentityKey(e), out var matches)
-                        || matches.Count == 0)
+                        || !matches.TryDequeue(out var match))
                         continue;
 
-                    var match = matches.Dequeue();
                     if (match.IsActive)
                     {
                         // The node carrying the live connection survived the refresh: keep
@@ -1503,7 +1479,7 @@ namespace XrayUI.ViewModels
             try
             {
                 var settings = await _settings.LoadSettingsAsync();
-                settings.Subscriptions ??= new List<SubscriptionEntry>();
+                settings.Subscriptions ??= [];
 
                 var idx = settings.Subscriptions.FindIndex(s => s.Id == sub.Id);
                 var snapshot = CloneForPersistence(sub);

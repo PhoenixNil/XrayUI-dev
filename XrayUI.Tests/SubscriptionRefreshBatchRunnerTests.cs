@@ -11,7 +11,7 @@ namespace XrayUI.Tests
             using var runner = new SubscriptionRefreshBatchRunner();
             var active = 0;
             var maxActive = 0;
-            var stateLock = new object();
+            var stateLock = new Lock();
 
             Task RunRange(int start) =>
                 runner.RunAsync(
@@ -63,7 +63,7 @@ namespace XrayUI.Tests
                 });
 
             Assert.Equal(Enumerable.Range(0, 5), attempted.Order());
-            Assert.Equal(new[] { 2 }, failed.Order());
+            Assert.Equal(2, Assert.Single(failed));
             Assert.Equal(5, progress.Count);
             Assert.Contains((5, 5), progress);
         }
@@ -75,8 +75,8 @@ namespace XrayUI.Tests
             var refreshCalled = false;
             var progressCalled = false;
 
-            await runner.RunAsync(
-                Array.Empty<int>(),
+            await runner.RunAsync<int>(
+                [],
                 _ =>
                 {
                     refreshCalled = true;

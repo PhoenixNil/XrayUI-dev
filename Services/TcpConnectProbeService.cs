@@ -14,13 +14,8 @@ namespace XrayUI.Services
             TimeSpan timeout,
             CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(host) || port <= 0 || port > 65535)
-            {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                };
-            }
+            if (string.IsNullOrWhiteSpace(host) || port is <= 0 or > 65535)
+                return new() { Status = LatencyProbeStatus.Failed };
 
             using var timeoutCts = new CancellationTokenSource(timeout);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
@@ -34,7 +29,7 @@ namespace XrayUI.Services
                 await client.ConnectAsync(host, port, linkedCts.Token);
                 stopwatch.Stop();
 
-                return new LatencyProbeResult
+                return new()
                 {
                     Status = LatencyProbeStatus.Success,
                     Milliseconds = (int)Math.Round(stopwatch.Elapsed.TotalMilliseconds)
@@ -42,28 +37,15 @@ namespace XrayUI.Services
             }
             catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Timeout
-                };
+                return new() { Status = LatencyProbeStatus.Timeout };
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
-            catch (SocketException)
-            {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                };
-            }
             catch (Exception)
             {
-                return new LatencyProbeResult
-                {
-                    Status = LatencyProbeStatus.Failed
-                };
+                return new() { Status = LatencyProbeStatus.Failed };
             }
         }
     }

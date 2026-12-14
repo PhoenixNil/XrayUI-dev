@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace XrayUI.Services
 {
@@ -7,26 +8,13 @@ namespace XrayUI.Services
     {
         public static List<string> Parse(string? text)
         {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                return [];
-            }
+            if (string.IsNullOrWhiteSpace(text)) return [];
 
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var values = new List<string>();
-            // Commas and semicolons are valid inside match values (for example,
-            // regexp quantifiers and Windows paths), so only line breaks delimit values.
-            foreach (var part in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                if (part.Length == 0 || !seen.Add(part))
-                {
-                    continue;
-                }
-
-                values.Add(part);
-            }
-
-            return values;
+            // Commas and semicolons are valid inside regexes and paths. Only line breaks
+            // separate values. Keep the first spelling for case-insensitive duplicates.
+            return text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
     }
 }

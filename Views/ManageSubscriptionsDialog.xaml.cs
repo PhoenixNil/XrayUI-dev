@@ -45,7 +45,7 @@ namespace XrayUI.Views
                 children.Count > 0 ? children[0] as TextBox : null,
                 children.Count > 1 ? children[1] as TextBox : null,
                 children.Count > 2 ? children[2] as ComboBox : null,
-                children.Count > 0 ? children[children.Count - 1] as Button : null);
+                children.Count > 0 ? children[^1] as Button : null);
         }
 
         private void EditFlyout_Opening(object sender, object e)
@@ -57,11 +57,9 @@ namespace XrayUI.Views
             panel.Tag = flyout;
 
             var (urlBox, nameBox, scheduleBox, _) = GetEditControls(panel);
-            if (urlBox != null) urlBox.Text = sub.Url;
-            if (nameBox != null) nameBox.Text = sub.Name;
-            if (scheduleBox != null)
-                scheduleBox.SelectedIndex =
-                    SubscriptionRefreshSchedule.GetIndex(sub.AutoRefreshIntervalMinutes);
+            urlBox?.Text = sub.Url;
+            nameBox?.Text = sub.Name;
+            scheduleBox?.SelectedIndex = SubscriptionRefreshSchedule.GetIndex(sub.AutoRefreshIntervalMinutes);
         }
 
         private void EditUrlBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -69,8 +67,7 @@ namespace XrayUI.Views
             if (sender is not TextBox { Parent: StackPanel panel } box) return;
 
             var (_, _, _, saveBtn) = GetEditControls(panel);
-            if (saveBtn != null)
-                saveBtn.IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
+            saveBtn?.IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
         }
 
         private async void ConfirmEdit_Click(object sender, RoutedEventArgs e)
@@ -124,7 +121,7 @@ namespace XrayUI.Views
                     return;
                 }
 
-                if (current is FlyoutPresenter fp && fp.Parent is Popup popup)
+                if (current is FlyoutPresenter { Parent: Popup popup })
                 {
                     popup.IsOpen = false;
                     return;
