@@ -1,6 +1,7 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using XrayUI.Helpers;
@@ -276,6 +277,57 @@ namespace XrayUI.ViewModels
             if (IsSystemProxyEnabled && !IsTunMode)
                 SystemProxyService.ClearProxy();
             ClearActiveSession();
+        }
+
+        /// <summary>
+        /// The core ended by itself. Unwinds the session the way a user stop does, so the system
+        /// proxy is not left pointing at a port nothing listens on, then says so. Call on the UI
+        /// thread. Checked again under the gate, because a start, stop or reapply that was under
+        /// way when the core died has already dealt with it.
+        /// </summary>
+        public async Task HandleCoreExitedAsync()
+        {
+            int? exitCode;
+
+            await _reapplyLock.WaitAsync();
+            try
+            {
+                if (!IsRunning || _xray.IsRunning) return;
+
+                exitCode = _xray.ExitCode;
+                IsReapplying = true;
+                try
+                {
+                    await StopCurrentSessionAsync();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[ControlPanel] Cleanup after core exit failed: {ex}");
+                    SystemProxyService.ClearProxy();
+                    ClearActiveSession();
+                }
+                finally
+                {
+                    IsReapplying = false;
+                }
+            }
+            finally
+            {
+                _reapplyLock.Release();
+            }
+
+            // Outside the gate, so the user can reconnect from the tray or a hotkey while the
+            // message is still up.
+            try
+            {
+                await _dialogs.ShowErrorAsync(L.Error_ConnectionLost,
+                    Loc.Format("Error_CoreExited", exitCode?.ToString() ?? "?"));
+            }
+            catch (Exception ex)
+            {
+                // Another dialog is open; the state shown by the window is already correct.
+                Debug.WriteLine($"[ControlPanel] Could not report the core exit: {ex.Message}");
+            }
         }
 
         private void ClearActiveSession()
@@ -818,7 +870,7 @@ namespace XrayUI.ViewModels
                     Environment.Exit(0);
                 }
             }
-            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
                 // The user clicked "No" in the UAC dialog.
                 Debug.WriteLine("[TUN] 用户取消了管理员授权");

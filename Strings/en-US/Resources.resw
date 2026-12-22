@@ -806,6 +806,12 @@
   <data name="Error_XrayReapplyFailed" xml:space="preserve">
     <value>xray failed to apply new configuration and has stopped.</value>
   </data>
+  <data name="Error_ConnectionLost" xml:space="preserve">
+    <value>Connection Lost</value>
+  </data>
+  <data name="Error_CoreExited" xml:space="preserve">
+    <value>xray exited unexpectedly (exit code {0}). You have been disconnected; reconnect to continue. The log window may show the reason.</value>
+  </data>
   <data name="Error_UpdateFailed" xml:space="preserve">
     <value>Update Failed</value>
   </data>

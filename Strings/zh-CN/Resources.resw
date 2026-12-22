@@ -806,6 +806,12 @@
   <data name="Error_XrayReapplyFailed" xml:space="preserve">
     <value>xray 应用新配置失败，已停止。</value>
   </data>
+  <data name="Error_ConnectionLost" xml:space="preserve">
+    <value>连接已断开</value>
+  </data>
+  <data name="Error_CoreExited" xml:space="preserve">
+    <value>xray 意外退出（退出码 {0}），已断开连接，如需继续请重新连接。原因可在日志窗口中查看。</value>
+  </data>
   <data name="Error_UpdateFailed" xml:space="preserve">
     <value>更新失败</value>
   </data>

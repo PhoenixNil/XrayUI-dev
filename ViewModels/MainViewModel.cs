@@ -1,6 +1,7 @@
-﻿using System.ComponentModel;
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -87,7 +88,7 @@ namespace XrayUI.ViewModels
             // MainViewModel is constructed on the UI thread (in MainWindow ctor before
             // InitializeComponent), so capturing the dispatcher here is safe and avoids
             // depending on Application.Current later from a background thread.
-            _uiDispatcher   = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            _uiDispatcher   = DispatcherQueue.GetForCurrentThread();
             var latencyProbe = new LatencyProbeService(
                 new TcpConnectProbeService(),
                 new PingProbeService());
@@ -128,6 +129,7 @@ namespace XrayUI.ViewModels
 
             ServerList.PropertyChanged   += OnServerListPropertyChanged;
             ControlPanel.PropertyChanged += OnControlPanelPropertyChanged;
+            xray.CoreExited += (_, _) => _uiDispatcher?.TryEnqueue(() => _ = ControlPanel.HandleCoreExitedAsync());
             ServerDetail.PropertyChanged += OnServerDetailPropertyChanged;
             Personalize.PropertyChanged  += OnPersonalizePropertyChanged;
 
@@ -182,7 +184,7 @@ namespace XrayUI.ViewModels
             if (string.IsNullOrEmpty(s.LastAutoConnectServerId) && !string.IsNullOrEmpty(s.LastAutoConnectServerName))
             {
                 var legacy = ServerList.Servers.FirstOrDefault(
-                    x => string.Equals(x.Name, s.LastAutoConnectServerName, System.StringComparison.OrdinalIgnoreCase));
+                    x => string.Equals(x.Name, s.LastAutoConnectServerName, StringComparison.OrdinalIgnoreCase));
                 if (legacy is not null)
                     s.LastAutoConnectServerId = legacy.Id;
                 s.LastAutoConnectServerName = null;
@@ -242,7 +244,7 @@ namespace XrayUI.ViewModels
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[MainViewModel] Autostart reconcile failed: {ex.Message}");
+                Debug.WriteLine($"[MainViewModel] Autostart reconcile failed: {ex.Message}");
             }
         }
 
@@ -284,7 +286,7 @@ namespace XrayUI.ViewModels
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine(
+                Debug.WriteLine(
                     $"[Subscriptions] Scheduled refresh check failed: {ex}");
             }
         }
@@ -304,7 +306,7 @@ namespace XrayUI.ViewModels
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine(
+                    Debug.WriteLine(
                         $"[Subscriptions] Failed to stop refresh timer: {ex.Message}");
                 }
             }
@@ -378,7 +380,7 @@ namespace XrayUI.ViewModels
         {
             var target = (!string.IsNullOrEmpty(s.LastAutoConnectServerId)
                 ? ServerList.Servers.FirstOrDefault(
-                    x => string.Equals(x.Id, s.LastAutoConnectServerId, System.StringComparison.Ordinal))
+                    x => string.Equals(x.Id, s.LastAutoConnectServerId, StringComparison.Ordinal))
                 : null)
                 ?? ServerList.Servers.FirstOrDefault();
 
@@ -454,7 +456,7 @@ namespace XrayUI.ViewModels
             }
         }
 
-        private async void OnPresetImported(object? sender, System.EventArgs e)
+        private async void OnPresetImported(object? sender, EventArgs e)
         {
             try
             {
@@ -482,9 +484,9 @@ namespace XrayUI.ViewModels
                 ControlPanel.ApplyConfigProfileState(s.UseTunConfigProfile, s.UseProxyConfigProfile);
                 ServerList.IsFilterPanelOpen      = s.OpenServerFilterPanelOnStartup;
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[MainViewModel] OnPresetImported failed: {ex}");
+                Debug.WriteLine($"[MainViewModel] OnPresetImported failed: {ex}");
             }
         }
 

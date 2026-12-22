@@ -99,6 +99,7 @@ public static class L
     public static string Error_XrayStartFailed     => Loc.GetString("Error_XrayStartFailed");
     public static string Error_ReapplyFailed       => Loc.GetString("Error_ReapplyFailed");
     public static string Error_XrayReapplyFailed   => Loc.GetString("Error_XrayReapplyFailed");
+    public static string Error_ConnectionLost      => Loc.GetString("Error_ConnectionLost");
     public static string Error_UpdateFailed        => Loc.GetString("Error_UpdateFailed");
     public static string Error_UpdaterLaunchFailed => Loc.GetString("Error_UpdaterLaunchFailed");
 

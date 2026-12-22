@@ -55,6 +55,19 @@ namespace XrayUI.Services
 
         public event EventHandler<bool>? RunningChanged;
 
+        /// <summary>
+        /// The core process ended without being asked to. Never raised by the stop and shutdown
+        /// paths, which is what sets it apart from RunningChanged(false): the tray exit stops the
+        /// core on a background thread while the UI is still live, and must not read as a crash.
+        /// It does fire for a core that dies while starting, so a subscriber has to check whether
+        /// a session was up. Raised on a thread-pool thread.
+        /// </summary>
+        public event EventHandler? CoreExited;
+
+        /// <summary>Exit code of a core that ended by itself, until the next stop or start clears
+        /// it. Null while one is running or after a normal stop.</summary>
+        public int? ExitCode => _process is { HasExited: true } process ? process.ExitCode : null;
+
         public IReadOnlyList<string> GetLogBuffer()
         {
             lock (_bufferLock)
@@ -428,6 +441,7 @@ namespace XrayUI.Services
             RouteTest = null;
             AppendLog(L.XrayLog_ProcessExited);
             RunningChanged?.Invoke(this, false);
+            CoreExited?.Invoke(this, EventArgs.Empty);
         }
     }
 }
