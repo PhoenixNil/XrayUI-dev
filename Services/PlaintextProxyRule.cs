@@ -42,25 +42,12 @@ namespace XrayUI.Services
             if (outbound["settings"] is not JsonObject settings)
                 return false;
 
-            // Only the shapes XrayConfigBuilder emits are read: VLESS as one vnext with one user,
-            // Trojan in the flat form. Any other shape answers false and is left to the core
-            // (a flat "address" would override vnext there).
-            string? address;
-            if (isVless)
-            {
-                if (settings["address"] is not null
-                    || OnlyObject(settings["vnext"]) is not { } vnext
-                    || OnlyObject(vnext["users"]) is not { } user
-                    || !IsNoEncryption(user["encryption"]))
-                    return false;
-                address = Text(vnext["address"]);
-            }
-            else
-            {
-                address = Text(settings["address"]);
-            }
+            if (isVless && !IsNoEncryption(settings["encryption"]))
+                return false;
 
-            return address is not null && IsPublicAddress(address);
+            // Only the flat shape XrayConfigBuilder emits is read. The nested "vnext"/"servers"
+            // one has no address here, so it answers false and is left to the core.
+            return Text(settings["address"]) is { } address && IsPublicAddress(address);
         }
 
         /// <summary>The core reads "" and "none", in any case, as no security; absent reads as "".</summary>
@@ -140,9 +127,6 @@ namespace XrayUI.Services
             && char.IsAsciiLetterLower(domain[0])
             && domain[^1] != '-'
             && !domain.AsSpan().ContainsAnyExcept("abcdefghijklmnopqrstuvwxyz0123456789-");
-
-        private static JsonObject? OnlyObject(JsonNode? node) =>
-            node is JsonArray { Count: 1 } array ? array[0] as JsonObject : null;
 
         private static string? Text(JsonNode? node) =>
             node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

@@ -37,7 +37,7 @@ namespace XrayUI.Tests
 
             Assert.Equal("chain-entry", sockopt["dialerProxy"]!.GetValue<string>());
             Assert.Equal("Ethernet", sockopt["interface"]!.GetValue<string>());
-            Assert.Equal("user", proxy["settings"]!["servers"]![0]!["users"]![0]!["user"]!.GetValue<string>());
+            Assert.Equal("user", proxy["settings"]!["user"]!.GetValue<string>());
             Assert.Equal(entry.Host, built.DialedHost);
             Assert.Equal(settings.LocalMixedPort, built.SystemProxyPort);
         }
