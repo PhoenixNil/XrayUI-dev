@@ -119,7 +119,7 @@
     <PackageReference Include="WinUIEx" Version="2.9.3" />
     <!-- Clash YAML import: parsed via YamlDotNet's reflection-free RepresentationModel
          (YamlStream) only — never the typed Deserializer — to stay AOT/trim-safe. -->
-    <PackageReference Include="YamlDotNet" Version="18.0.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!--
