@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using XrayUI.Models;
 using XrayUI.Services;
 
 namespace XrayUI.Tests
@@ -13,19 +14,14 @@ namespace XrayUI.Tests
         // A throwaway key from `xray vlessenc`; the core loads a plaintext outbound carrying it.
         private const string MlkemEncryption = "mlkem768x25519plus.native.0rtt.ZQFlibt7yryK1_m3OCHaGvzKgXgAIRnMV3iBvt1s4ng";
 
-        // The shapes XrayConfigBuilder emits: VLESS in the vnext form, Trojan in the flat form.
+        // The flat shape XrayConfigBuilder emits for both protocols.
         private static JsonObject Vless(string address, string security = "none", string encryption = "none") => new()
         {
             ["tag"] = "out-0",
             ["protocol"] = "vless",
             ["settings"] = new JsonObject
             {
-                ["vnext"] = new JsonArray(new JsonObject
-                {
-                    ["address"] = address,
-                    ["port"] = 443,
-                    ["users"] = new JsonArray(new JsonObject { ["id"] = Uuid, ["encryption"] = encryption }),
-                }),
+                ["address"] = address, ["port"] = 443, ["id"] = Uuid, ["encryption"] = encryption,
             },
             ["streamSettings"] = new JsonObject { ["network"] = "tcp", ["security"] = security },
         };
@@ -145,23 +141,20 @@ namespace XrayUI.Tests
         }
 
         // Shapes XrayConfigBuilder does not emit are left to the core, even ones it refuses: the
-        // flat VLESS and Trojan "servers" outbounds below are plaintext to a public address.
+        // nested VLESS "vnext" and Trojan "servers" outbounds below are plaintext to a public address.
         [Fact]
         public void UnemittedShape_IsLeftToTheCore()
         {
-            var twoUsers = Vless("1.1.1.1");
-            ((JsonArray)twoUsers["settings"]!["vnext"]![0]!["users"]!)
-                .Add(new JsonObject { ["id"] = Uuid, ["encryption"] = MlkemEncryption });
-
-            var flatVless = Vless("1.1.1.1");
-            flatVless["settings"] = new JsonObject
+            var vlessVnext = Vless("1.1.1.1");
+            vlessVnext["settings"] = new JsonObject
             {
-                ["address"] = "1.1.1.1", ["port"] = 443, ["id"] = Uuid, ["encryption"] = "none",
+                ["vnext"] = new JsonArray(new JsonObject
+                {
+                    ["address"] = "1.1.1.1",
+                    ["port"] = 443,
+                    ["users"] = new JsonArray(new JsonObject { ["id"] = Uuid, ["encryption"] = "none" }),
+                }),
             };
-
-            // The core reads a flat "address" in place of vnext; this one is private.
-            var flatOverVnext = Vless("1.1.1.1");
-            ((JsonObject)flatOverVnext["settings"]!)["address"] = "10.0.0.1";
 
             var trojanServers = Trojan("1.1.1.1");
             trojanServers["settings"] = new JsonObject
@@ -169,10 +162,19 @@ namespace XrayUI.Tests
                 ["servers"] = new JsonArray(new JsonObject { ["address"] = "1.1.1.1", ["port"] = 443, ["password"] = "p" }),
             };
 
-            Assert.False(PlaintextProxyRule.IsRefused(twoUsers));
-            Assert.False(PlaintextProxyRule.IsRefused(flatVless));
-            Assert.False(PlaintextProxyRule.IsRefused(flatOverVnext));
+            Assert.False(PlaintextProxyRule.IsRefused(vlessVnext));
             Assert.False(PlaintextProxyRule.IsRefused(trojanServers));
+        }
+
+        // The rule reads the JSON XrayConfigBuilder emits. If the two disagreed on its shape, the
+        // rule would silently answer false for every node.
+        [Theory]
+        [InlineData("vless")]
+        [InlineData("trojan")]
+        public void PlaintextNode_IsRefusedAsTheBuilderEmitsIt(string protocol)
+        {
+            var server = new ServerEntry { Protocol = protocol, Host = "1.1.1.1", Port = 443, Uuid = Uuid, Password = "p" };
+            Assert.True(XrayConfigBuilder.IsRefusedAsPlaintext(server));
         }
     }
 }

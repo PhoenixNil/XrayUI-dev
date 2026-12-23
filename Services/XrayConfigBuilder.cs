@@ -542,70 +542,65 @@ namespace XrayUI.Services
             };
         }
 
+        // The proxy outbounds below write the core's flat settings: address, port and credentials
+        // side by side. The nested "vnext"/"servers" form was removed in Xray 26.12.22 and fails
+        // config parsing outright there; 26.11.9 still reads both.
         private static JsonObject BuildSsOutbound(ServerEntry server, string tag)
         {
-            var servers = new JsonArray(new JsonObject
-            {
-                ["address"] = server.Host,
-                ["port"] = server.Port,
-                ["method"] = server.Encryption,
-                ["password"] = server.Password
-            });
-
             var stream = new JsonObject { ["network"] = "tcp" };
             ApplyFinalmask(stream, server);
             return new JsonObject
             {
                 ["tag"] = tag,
                 ["protocol"] = "shadowsocks",
-                ["settings"] = new JsonObject { ["servers"] = servers },
+                ["settings"] = new JsonObject
+                {
+                    ["address"] = server.Host,
+                    ["port"] = server.Port,
+                    ["method"] = server.Encryption,
+                    ["password"] = server.Password
+                },
                 ["streamSettings"] = stream
             };
         }
 
         private static JsonObject BuildVmessOutbound(ServerEntry server, string tag)
         {
-            return BuildVnextOutbound(server, tag, "vmess", new JsonObject
+            return new JsonObject
             {
-                ["id"] = server.Uuid,
-                ["alterId"] = server.AlterId,
-                ["security"] = "auto"
-            });
+                ["tag"] = tag,
+                ["protocol"] = "vmess",
+                ["settings"] = new JsonObject
+                {
+                    ["address"] = server.Host,
+                    ["port"] = server.Port,
+                    ["id"] = server.Uuid,
+                    ["security"] = "auto"
+                },
+                ["streamSettings"] = BuildStreamSettings(server)
+            };
         }
 
         private static JsonObject BuildVlessOutbound(ServerEntry server, string tag)
         {
-            var user = new JsonObject
+            var settings = new JsonObject
             {
+                ["address"] = server.Host,
+                ["port"] = server.Port,
                 ["id"] = server.Uuid,
                 ["encryption"] = string.IsNullOrEmpty(server.VlessEncryption) ? "none" : server.VlessEncryption
             };
 
             if (!string.IsNullOrWhiteSpace(server.Flow))
             {
-                user["flow"] = server.Flow;
+                settings["flow"] = server.Flow;
             }
-
-            return BuildVnextOutbound(server, tag, "vless", user);
-        }
-
-        private static JsonObject BuildVnextOutbound(ServerEntry server, string tag, string protocol, JsonObject user)
-        {
-            var vnext = new JsonArray(new JsonObject
-            {
-                ["address"] = server.Host,
-                ["port"] = server.Port,
-                ["users"] = new JsonArray(user)
-            });
 
             return new JsonObject
             {
                 ["tag"] = tag,
-                ["protocol"] = protocol,
-                ["settings"] = new JsonObject
-                {
-                    ["vnext"] = vnext
-                },
+                ["protocol"] = "vless",
+                ["settings"] = settings,
                 ["streamSettings"] = BuildStreamSettings(server)
             };
         }
@@ -672,27 +667,26 @@ namespace XrayUI.Services
 
         private static JsonObject BuildSocksOrHttpOutbound(ServerEntry server, string tag, string protocol)
         {
-            var serverObject = new JsonObject
+            var settings = new JsonObject
             {
                 ["address"] = server.Host,
                 ["port"] = server.Port,
             };
 
+            // The core authenticates only when "user" is non-empty in this form, so a password
+            // without a username is ignored there.
             if (!string.IsNullOrWhiteSpace(server.Username)
                 || !string.IsNullOrWhiteSpace(server.Password))
             {
-                serverObject["users"] = new JsonArray(new JsonObject
-                {
-                    ["user"] = server.Username,
-                    ["pass"] = server.Password,
-                });
+                settings["user"] = server.Username;
+                settings["pass"] = server.Password;
             }
 
             return new JsonObject
             {
                 ["tag"] = tag,
                 ["protocol"] = protocol,
-                ["settings"] = new JsonObject { ["servers"] = new JsonArray(serverObject) }
+                ["settings"] = settings
             };
         }
 
