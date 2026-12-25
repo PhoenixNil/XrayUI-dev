@@ -91,6 +91,9 @@ namespace XrayUI
                 return;
             }
 
+            if (startMinimized)
+                StartupService.RestoreNormalPriority();
+
             CrashLog.Start();
             _window = new MainWindow(launchKind);
             _window.Closed += (_, _) => CleanupOnExit("Window closed");

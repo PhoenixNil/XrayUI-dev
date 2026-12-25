@@ -697,6 +697,9 @@ namespace XrayUI.ViewModels
             await Task.Run(CleanupTunRoutesSafely);
 
             var settings = await _settings.LoadSettingsAsync();
+            // Proxy-mode stops and switches come through here too, with nothing to clear.
+            if (settings is { IsTunMode: false, LastTunServerHost: null }) return;
+
             settings.IsTunMode = false;
             settings.LastTunServerHost = null;
             await TrySaveSettingsAsync(settings, "clear TUN state");

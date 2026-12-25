@@ -106,6 +106,52 @@ namespace XrayUI.Services
             finally { Release(service); }
         }
 
+        // ── Process priority ──────────────────────────────────────────────────
+
+        private const int ProcessMemoryPriority   = 0;   // PROCESS_INFORMATION_CLASS
+        private const uint MEMORY_PRIORITY_NORMAL = 5;
+        private const int ProcessIoPriority       = 33;  // PROCESSINFOCLASS
+        private const int IoPriorityNormal        = 2;
+
+        /// <summary>
+        /// Undoes the lowered priority of an autostart task registered before
+        /// <see cref="BuildTaskXml"/> set one. Task Scheduler's default starts us below
+        /// normal, with low I/O and memory priority, and xray.exe inherits all three: with
+        /// every core busy it then gets next to no CPU time and the proxy stalls. Call on an
+        /// autostart launch, before the core can start.
+        /// </summary>
+        public static void RestoreNormalPriority()
+        {
+            try
+            {
+                using var process = Process.GetCurrentProcess();
+                // Any other class is not that default, but someone's own choice for the task.
+                if (process.PriorityClass != ProcessPriorityClass.BelowNormal) return;
+
+                process.PriorityClass = ProcessPriorityClass.Normal;
+
+                var memoryPriority = MEMORY_PRIORITY_NORMAL;
+                SetProcessInformation(process.Handle, ProcessMemoryPriority, &memoryPriority, sizeof(uint));
+
+                // Win32 has no call for the I/O priority of a whole process.
+                var ioPriority = IoPriorityNormal;
+                NtSetInformationProcess(process.Handle, ProcessIoPriority, &ioPriority, sizeof(int));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Startup] Could not restore normal priority: {ex.Message}");
+            }
+        }
+
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetProcessInformation(
+            IntPtr hProcess, int processInformationClass, void* processInformation, int processInformationSize);
+
+        [DllImport("ntdll.dll", ExactSpelling = true)]
+        private static extern int NtSetInformationProcess(
+            IntPtr processHandle, int processInformationClass, void* processInformation, int processInformationLength);
+
         // ── COM vtable dispatch ───────────────────────────────────────────────
         //
         // Vtable layout for an IDispatch-derived interface:
@@ -243,8 +289,10 @@ namespace XrayUI.Services
             var workingDir = SecurityElement.Escape(Path.GetDirectoryName(_exePath) ?? "");
 
             // ExecutionTimeLimit=PT0S avoids Windows' 72h default killing the app
-            // on long-running sessions. The other two Settings defaults (battery
-            // behavior) would otherwise refuse to start / kill us on unplug.
+            // on long-running sessions. The battery defaults would otherwise refuse
+            // to start / kill us on unplug. Priority 4 is normal CPU, I/O and memory
+            // priority (5 and 6 already lower the memory one); the default, 7, lowers
+            // all three — see RestoreNormalPriority for what that does to the core.
             return $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
   <Triggers>
@@ -265,6 +313,7 @@ namespace XrayUI.Services
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
   </Settings>
   <Actions Context=""Author"">
     <Exec>

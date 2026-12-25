@@ -310,7 +310,7 @@ namespace XrayUI.Services
             try
             {
                 if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
+                    process.Kill();
             }
             catch { }
 
