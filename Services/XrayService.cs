@@ -340,7 +340,9 @@ namespace XrayUI.Services
             {
                 if (!_process.HasExited)
                 {
-                    _process.Kill(entireProcessTree: true);
+                    // Not the process tree: the core starts no processes of its own, and looking
+                    // for some opens every process on the machine, about 20 ms on the UI thread.
+                    _process.Kill();
                 }
 
                 await _process.WaitForExitAsync();
@@ -400,7 +402,7 @@ namespace XrayUI.Services
             {
                 if (!process.HasExited)
                 {
-                    process.Kill(entireProcessTree: true);
+                    process.Kill();
                     process.WaitForExit(500);
                 }
             }
