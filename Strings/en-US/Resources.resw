@@ -707,6 +707,9 @@
   <data name="Startup_SetFailed" xml:space="preserve">
     <value>Startup settings failed</value>
   </data>
+  <data name="Startup_AccessDenied" xml:space="preserve">
+    <value>Administrator privileges are required. Retry it as administrator.</value>
+  </data>
   <data name="Confirm_DeleteTitle" xml:space="preserve">
     <value>Confirm Delete</value>
   </data>
