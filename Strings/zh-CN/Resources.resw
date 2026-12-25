@@ -707,9 +707,6 @@
   <data name="Startup_SetFailed" xml:space="preserve">
     <value>开机启动设置失败</value>
   </data>
-  <data name="Startup_AccessDenied" xml:space="preserve">
-    <value>需要管理员权限，请退出程序后以管理员身份重新运行。</value>
-  </data>
   <data name="Confirm_DeleteTitle" xml:space="preserve">
     <value>确认删除</value>
   </data>

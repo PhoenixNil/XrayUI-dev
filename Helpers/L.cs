@@ -143,8 +143,7 @@ public static class L
     public static string Settings_InvalidMsg   => Loc.GetString("Settings_InvalidMsg");
 
     // ── Startup / Update / TUN ─────────────────────────────────────────────
-    public static string Startup_SetFailed    => Loc.GetString("Startup_SetFailed");
-    public static string Startup_AccessDenied => Loc.GetString("Startup_AccessDenied");
+    public static string Startup_SetFailed => Loc.GetString("Startup_SetFailed");
     public static string Update_Updating   => Loc.GetString("Update_Updating");
     public static string Update_ConfirmNotesHeader     => Loc.GetString("Update_ConfirmNotesHeader");
     /// <summary>Language code for picking a branch of the website changelog feed ("zh" / "en").

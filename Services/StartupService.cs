@@ -4,7 +4,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
-using XrayUI.Helpers;
 
 namespace XrayUI.Services
 {
@@ -60,24 +59,15 @@ namespace XrayUI.Services
 
         public void SetStartupEnabled(bool enabled)
         {
-            try
+            if (enabled)
             {
-                if (enabled)
-                {
-                    if (string.IsNullOrEmpty(_exePath))
-                        throw new InvalidOperationException("Cannot resolve exe path.");
-                    RegisterTaskXml();
-                }
-                else
-                {
-                    DeleteTaskIfExists();
-                }
+                if (string.IsNullOrEmpty(_exePath))
+                    throw new InvalidOperationException("Cannot resolve exe path.");
+                RegisterTaskXml();
             }
-            // A task created by an elevated (TUN) session belongs to Administrators: without
-            // elevation it can be seen but not changed. Callers show the message as it is.
-            catch (UnauthorizedAccessException ex) when (!AdminHelper.IsAdministrator())
+            else
             {
-                throw new UnauthorizedAccessException(L.Startup_AccessDenied, ex);
+                DeleteTaskIfExists();
             }
         }
 
