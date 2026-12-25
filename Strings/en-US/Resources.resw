@@ -708,7 +708,7 @@
     <value>Startup settings failed</value>
   </data>
   <data name="Startup_AccessDenied" xml:space="preserve">
-    <value>Administrator privileges are required. Exit the app and run it as administrator.</value>
+    <value>Administrator privileges are required. retry it as administrator.</value>
   </data>
   <data name="Confirm_DeleteTitle" xml:space="preserve">
     <value>Confirm Delete</value>
