@@ -27,6 +27,9 @@ namespace XrayUI.Views
         private const double EdgeMarginDip = 12;
         private const double SlideInMs = 260;
         private const double SlideOutMs = 200;
+        // The longest a refit waits for the new view to reach the screen. A first list takes about
+        // 150 ms; this is only for a report that never comes, as after a lost graphics device.
+        private const double ContentTimeoutMs = 400;
         // The header icon's size in TrayPanelControl.
         private const double AppIconDip = 20;
 
@@ -48,7 +51,8 @@ namespace XrayUI.Views
         // (outer size minus client size), and the invisible part of it below the visible bottom edge.
         private SizeInt32 _frameSize;
         private int _bottomFrame;
-        // The running slide's per-frame step; see StartSlide.
+        // The per-frame step of what is under way: a slide, or the wait before a refit. See
+        // StartSlide and RefitWhenDrawn.
         private EventHandler<object>? _slideFrame;
 
         /// <param name="idleIconPath">The tray icon shown while disconnected; the panel's header
@@ -173,34 +177,76 @@ namespace XrayUI.Views
         {
             if (!IsOpen || sender is not TrayPanelControl panel || !ReferenceEquals(panel.ViewModel, _viewModel)) return;
 
+            var scale = WindowRoot.XamlRoot.RasterizationScale;
+            var size = WindowSizeFor(panel, scale);
+            // The visible bottom edge keeps its margin above the work area's bottom.
+            var work = DisplayArea.Primary.WorkArea;
+            var bottom = work.Y + work.Height - ToPixels(EdgeMarginDip, scale) + _bottomFrame;
+
             // A switch while the panel is still sliding in lands it where the slide was heading.
             if (_slideFrame is not null)
             {
                 StopSlide();
+                AppWindow.Move(new PointInt32(AppWindow.Position.X, bottom - AppWindow.Size.Height));
                 OnShowCompleted();
             }
 
-            var scale = WindowRoot.XamlRoot.RasterizationScale;
-            var size = WindowSizeFor(panel, scale);
-            // The visible bottom edge keeps its margin above the work area's bottom. On a short
-            // display the picker gives its scrollable list the height below the header: no taller
-            // than the work area with a margin at either end.
-            var work = DisplayArea.Primary.WorkArea;
-            var margin = ToPixels(EdgeMarginDip, scale);
-            size.Height = Math.Min(size.Height, work.Height - 2 * margin + _frameSize.Height);
+            RefitWhenDrawn(new RectInt32(AppWindow.Position.X, bottom - size.Height, size.Width, size.Height));
+        }
 
-            // One call, so the top edge and the height change in the same frame: moving and then
-            // resizing would show the panel a frame out of place, or reaching under the taskbar.
-            AppWindow.MoveAndResize(new RectInt32(
-                AppWindow.Position.X,
-                work.Y + work.Height - margin + _bottomFrame - size.Height,
-                size.Width,
-                size.Height));
+        // The window takes its new height in one step, at the one moment that doesn't show: when the
+        // old view has faded out and the new one has yet to appear. Any earlier and it would carry
+        // the old view along. The wait starts from the new view reaching the screen, which for a
+        // list opened for the first time is some frames after it is laid out.
+        private void RefitWhenDrawn(RectInt32 to)
+        {
+            KeepContentTall();
+            var fadeOutMs = _uiSettings.AnimationsEnabled ? WindowModeTransition.SlideOutDuration.TotalMilliseconds : 0;
+            var asked = 0L;
+            var drawn = 0L;
+            _slideFrame = (_, _) =>
+            {
+                if (asked == 0)
+                {
+                    asked = Stopwatch.GetTimestamp();
+                    // Queued behind this frame, the first to draw the new view, so what it waits for
+                    // is the commit that carries it.
+                    DispatcherQueue.TryEnqueue(() => CompositionTarget.GetCompositorForCurrentThread()
+                        .RequestCommitAsync().Completed = (_, _) => drawn = Stopwatch.GetTimestamp());
+                    return;
+                }
+                if (drawn != 0
+                    ? Stopwatch.GetElapsedTime(drawn).TotalMilliseconds < fadeOutMs
+                    : Stopwatch.GetElapsedTime(asked).TotalMilliseconds < ContentTimeoutMs) return;
+
+                StopSlide();
+                // One call, so the top edge and the height change in the same frame: moving and then
+                // resizing would show the panel a frame out of place, or reaching under the taskbar.
+                AppWindow.MoveAndResize(to);
+                KeepContentTall();
+            };
+            CompositionTarget.Rendering += _slideFrame;
+        }
+
+        // The content, acrylic included, is drawn in a child window that WinUI sizes along with this
+        // one, but what is drawn there catches up a frame or two late, baring this window's white or
+        // black background meanwhile. So around a refit the child is as tall as the panel can get,
+        // and this window only decides how much of it shows. WinUI sets it back whenever this window
+        // moves or resizes, hence once before the refit and once after. Should a later WinUI host
+        // its content some other way, all that comes back is that flash.
+        private void KeepContentTall()
+        {
+            var content = FindWindowExW(_hwnd, IntPtr.Zero, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
+            if (content == IntPtr.Zero) return;
+            _ = SetWindowPos(content, IntPtr.Zero, 0, 0, AppWindow.ClientSize.Width, DisplayArea.Primary.WorkArea.Height,
+                SwpNoMove | SwpNoZOrder | SwpNoActivate);
         }
 
         private SizeInt32 WindowSizeFor(TrayPanelControl panel, double scale)
         {
-            var size = panel.MeasureForWindow();
+            // On a short display the picker gives its scrollable list the height below the header:
+            // no taller than the work area with a margin at either end.
+            var size = panel.FitHeight(DisplayArea.Primary.WorkArea.Height / scale - 2 * EdgeMarginDip);
             return new SizeInt32(
                 ToPixels(size.Width, scale) + _frameSize.Width,
                 ToPixels(size.Height, scale) + _frameSize.Height);
@@ -391,6 +437,7 @@ namespace XrayUI.Views
         private const int DwmwcpRound = 2;
         private const uint SwpNoSize = 0x0001;
         private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoZOrder = 0x0004;
         private const uint SwpNoActivate = 0x0010;
         private static readonly IntPtr HwndTopmost = new(-1);
 
@@ -412,6 +459,9 @@ namespace XrayUI.Views
 
         [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
         private static partial IntPtr FindWindowW(string lpClassName, string? lpWindowName);
+
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        private static partial IntPtr FindWindowExW(IntPtr hWndParent, IntPtr hWndChildAfter, string lpszClass, string? lpszWindow);
 
         [LibraryImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

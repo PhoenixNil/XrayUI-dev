@@ -8,12 +8,13 @@
         mc:Ignorable="d"
         Title="XrayUI">
 
-    <!-- The panel itself is added per show; see TrayPanelWindow.ShowPanel. -->
-    <Grid x:Name="WindowRoot"
-          KeyboardAcceleratorPlacementMode="Hidden">
-        <Grid.KeyboardAccelerators>
+    <!-- The panel itself is added per show; see TrayPanelWindow.ShowPanel. In a Canvas it keeps its
+         own height, whatever height the window around it has at the moment. -->
+    <Canvas x:Name="WindowRoot"
+            KeyboardAcceleratorPlacementMode="Hidden">
+        <Canvas.KeyboardAccelerators>
             <KeyboardAccelerator Key="Escape"
                                  Invoked="OnEscapeInvoked" />
-        </Grid.KeyboardAccelerators>
-    </Grid>
+        </Canvas.KeyboardAccelerators>
+    </Canvas>
 </Window>

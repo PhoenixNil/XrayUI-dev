@@ -20,9 +20,10 @@ namespace XrayUI.Views
         // A node list row; the list's ItemContainerStyle sets the same height.
         private const double NodeRowHeight = 56;
 
-        // The view coming in fades in and slides the last few pixels into place from the side it
-        // comes from: the node list from the right, the overview back from the left.
-        private const float ViewEntranceOffset = 12f;
+        // The node list sits to the right of the overview: each view slides in from its own side
+        // and leaves by it.
+        private const float OverviewSide = -20f;
+        private const float NodePickerSide = 20f;
 
         // The connection glyph on its 24-unit grid, one point for each corner of the square.
         // The triangle's tip counts twice, so the morph opens it into the square's right edge
@@ -77,6 +78,8 @@ namespace XrayUI.Views
                 IsEnabledProperty, (_, _) => UpdateGlyphOpacity());
             UpdateConnectionAppearance();
             SnapConnectionGlyph();
+            if (_uiSettings.AnimationsEnabled)
+                WindowModeTransition.SetSlideOut(OverviewPanel, OverviewSide);
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -117,15 +120,22 @@ namespace XrayUI.Views
 
         public static double NodeListHeight(double rows) => rows * NodeRowHeight;
 
-        internal Size MeasureForWindow()
+        /// <summary>Fixes the panel at the height its current view needs, up to
+        /// <paramref name="maxHeight"/>, and returns that size. The window follows a few frames
+        /// later; laid out at its final height from the start, the view is ready when it does.</summary>
+        internal Size FitHeight(double maxHeight)
         {
+            Height = double.NaN;
             Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            if (!ViewModel.IsNodePickerOpen) return DesiredSize;
-
+            var size = DesiredSize;
             // Reserve all rows even if the current query matches none. Keep MaxHeight on the
             // list so it can still scroll in a window constrained by a short work area.
-            return new Size(DesiredSize.Width,
-                DesiredSize.Height - NodeListArea.DesiredSize.Height + NodeList.MaxHeight);
+            if (ViewModel.IsNodePickerOpen)
+                size.Height += NodeList.MaxHeight - NodeListArea.DesiredSize.Height;
+
+            size.Height = Math.Min(size.Height, maxHeight);
+            Height = size.Height;
+            return size;
         }
 
         /// <summary>Esc steps back one level at a time: out of the search, then out of the node
@@ -146,7 +156,8 @@ namespace XrayUI.Views
         // The bindings have already swapped the views by the time this runs: x:Bind subscribed to
         // the view model before OnLoaded did, so its handler has applied IsNodePickerOpen to both
         // views (the overview's Visibility and the list's x:Load) before this one runs. So the
-        // window can measure the new view and refit in the same tick.
+        // window can measure the new view right away. The old one is out of the layout by now and
+        // stays on screen only for its slide out.
         private void OnViewSwitched()
         {
             var pickerOpen = ViewModel.IsNodePickerOpen;
@@ -159,6 +170,8 @@ namespace XrayUI.Views
                 NodeSearchBox.PlaceholderText = searchLabel;
                 AutomationProperties.SetName(NodeSearchBox, searchLabel);
                 AutomationProperties.SetLabeledBy(NodeList, PickerTitle);
+                if (_uiSettings.AnimationsEnabled)
+                    WindowModeTransition.SetSlideOut(NodePickerPanel, NodePickerSide);
             }
             else
             {
@@ -169,7 +182,7 @@ namespace XrayUI.Views
             if (_uiSettings.AnimationsEnabled)
             {
                 WindowModeTransition.SlideIn(pickerOpen ? NodePickerPanel : OverviewPanel,
-                    pickerOpen ? ViewEntranceOffset : -ViewEntranceOffset);
+                    pickerOpen ? NodePickerSide : OverviewSide);
             }
 
             // The control that had focus has just been collapsed or unloaded, which would leave Esc
