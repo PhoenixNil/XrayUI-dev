@@ -100,18 +100,14 @@ namespace XrayUI
             if (jumpRequest is not null)
                 _pendingConnections.Enqueue((jumpRequest, !isTunLaunch));
 
-            // Check for --tun: after restarting as administrator, enable TUN mode automatically.
             if (isTunLaunch)
             {
                 if (_window is MainWindow mw)
                     mw.ViewModel.ControlPanel.SetTunEnabledSilently(true);
             }
 
-            // Park the window off-screen before Activate() so the brief window
-            // of visibility between Activate and the first Hide is invisible
-            // to the user — synchronous Hide alone isn't enough because DWM
-            // composes frames on its own thread. MainWindow centers the window
-            // the first time the user opens it from the tray.
+            // Off-screen before Activate(): DWM composes on its own thread, so hiding straight after
+            // would still flash the window. MainWindow centers it on the first open from the tray.
             if (startMinimized)
             {
                 _window.AppWindow.Move(new Windows.Graphics.PointInt32(-32000, -32000));
@@ -146,9 +142,8 @@ namespace XrayUI
         }
 
         /// <summary>
-        /// Restart the process. xray.exe is a child process not bound to a job object, so
-        /// bare termination would leak it (and the system proxy) — and <see cref="AppInstance.Restart"/>
-        /// itself bypasses Window.Closed / ProcessExit, so cleanup must be triggered explicitly here.
+        /// Restarts the process. <see cref="AppInstance.Restart"/> bypasses Window.Closed and
+        /// ProcessExit, so the cleanup has to run here, or the system proxy would stay set.
         /// </summary>
         public static void Restart()
         {
@@ -222,8 +217,7 @@ namespace XrayUI
         {
             try
             {
-                // File.Delete is a no-op when no preview has been generated. Keep cleanup
-                // best-effort so a JSON editor temporarily locking the file cannot block exit.
+                // Best effort: a JSON editor may be holding the preview open.
                 File.Delete(AppPaths.XrayConfigPreviewPath);
             }
             catch (Exception ex)
@@ -524,10 +518,8 @@ namespace XrayUI
                     await RegisterCurrentAsMainInstanceAfterTakeoverAsync();
                 }
 
-                // Startup registration can race with the outgoing process, which still owns
-                // the same global hotkeys until it exits. Retry only after its handles have
-                // actually been released; otherwise RegisterHotKey returns
-                // ERROR_HOTKEY_ALREADY_REGISTERED and this process stays unbound.
+                // The outgoing process held the same global hotkeys until now, so the registration at
+                // startup may have failed.
                 if (previousInstanceExited && _window is MainWindow mainWindow)
                 {
                     mainWindow.RegisterGlobalHotkeysAfterProcessTakeover();

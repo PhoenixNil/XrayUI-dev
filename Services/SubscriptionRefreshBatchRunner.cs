@@ -17,15 +17,9 @@ namespace XrayUI.Services
         private bool _disposed;
 
         /// <remarks>
-        /// <paramref name="progress"/> and <paramref name="onError"/> run on whatever context the
-        /// awaits below resume on — there is no ConfigureAwait here, so that is the caller's
-        /// context. Every current call site starts a batch from the UI thread, which is the only
-        /// reason the progress callback can assign bindable state (and so raise PropertyChanged)
-        /// directly. Call this from a background thread, or add ConfigureAwait(false) below, and
-        /// those callbacks land off-thread — where touching bound state throws
-        /// RPC_E_WRONG_THREAD in the ViewModel, far from the change that caused it. Marshal
-        /// yourself if you need that; this type stays plain net10.0 with no dispatcher dependency
-        /// so it can be source-linked into the test project.
+        /// <paramref name="progress"/> and <paramref name="onError"/> run on the caller's context,
+        /// because nothing here uses ConfigureAwait(false). The callers set bound state from them, so
+        /// a batch has to be started on the UI thread.
         /// </remarks>
         public async Task RunAsync<T>(
             IEnumerable<T> source,

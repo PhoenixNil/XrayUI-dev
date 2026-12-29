@@ -5,10 +5,7 @@ using XrayUI.Models;
 
 namespace XrayUI.Helpers
 {
-    /// <summary>
-    /// Runtime mutable store for protocol badge colors.
-    /// Loaded from AppSettings at startup; updated in real-time by the Personalize flyout.
-    /// </summary>
+    /// <summary>Protocol badge colors: loaded at startup, updated live by the Personalize page.</summary>
     public static class ProtocolColorStore
     {
         // Tailwind 400 defaults — readable on both light & dark surfaces

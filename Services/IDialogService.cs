@@ -17,47 +17,28 @@ namespace XrayUI.Services
         /// <param name="xamlRoot">Override which window the dialog is rooted in. Null = MainWindow.
         /// A secondary window must pass its own root, or the dialog renders behind it.</param>
         Task<bool> ShowConfirmationAsync(string title, string message, string? confirmText = null, string? cancelText = null, bool isDanger = false, XamlRoot? xamlRoot = null);
-        /// <summary>
-        /// Shows the TUN confirmation dialog. Mutates <paramref name="settings"/>.TunMtu,
-        /// <paramref name="settings"/>.TunOutboundInterface, and <paramref name="settings"/>.TunIpv6Enabled
-        /// in-place on confirm. Returns true if the user confirmed (caller must persist), false if cancelled.
-        /// </summary>
+        /// <summary>On confirm, writes the chosen TUN options into <paramref name="settings"/> and
+        /// returns true; the caller persists them.</summary>
         Task<bool> ShowTunConfirmationDialogAsync(AppSettings settings);
         Task ShowShareLinkDialogAsync(string serverName, string link);
 
-        /// <summary>
-        /// Confirmation shown before an app update starts. Returns true when the
-        /// user chose to update now.
-        /// </summary>
-        /// <param name="notes">
-        /// Release notes to show in the dialog body. Empty leaves the dialog a
-        /// compact title + buttons confirm.
-        /// </param>
+        /// <param name="notes">Release notes for the dialog body; empty leaves just the title and
+        /// buttons.</param>
         Task<bool> ShowUpdateConfirmDialogAsync(
             Version newVersion, IReadOnlyList<string> notes);
 
-        /// <summary>
-        /// Shows a modal dialog with a progress bar + status text while <paramref name="work"/> runs.
-        /// When progress percent is null, the progress bar is indeterminate.
-        /// </summary>
-        /// <param name="xamlRoot">Override which window the dialog is rooted in. Null = MainWindow.</param>
+        /// <summary>A null progress percent makes the bar indeterminate.</summary>
         Task ShowProgressBarDialogAsync(string title, Func<IProgress<ProgressDialogUpdate>, CancellationToken, Task> work, XamlRoot? xamlRoot = null);
 
-        /// <summary>
-        /// Shows the DNS settings dialog. Mutates <paramref name="settings"/> in-place on save.
-        /// Returns true if the user saved, false if cancelled.
-        /// </summary>
-        /// <param name="isTunMode">Live UI TUN-mode state (not <c>settings.IsTunMode</c>, which is
-        /// the persisted runtime state and lags behind the UI toggle until the next connect).
-        /// Used to gate FakeDNS availability in the dialog.</param>
+        /// <summary>On save, writes into <paramref name="settings"/> and returns true.</summary>
+        /// <param name="isTunMode">The live toggle, not <c>settings.IsTunMode</c>, which lags it until
+        /// the next connect. FakeDNS is only offered in TUN mode.</param>
         Task<bool> ShowDnsSettingsDialogAsync(AppSettings settings, bool isTunMode);
 
         /// <summary>
-        /// Shows the hotkey recorder dialog for setting/editing a global hotkey. Returns null if
-        /// cancelled. Otherwise <c>cleared: true</c> means the user chose to remove the hotkey
-        /// entirely; <c>cleared: false</c> carries the captured (or unchanged) combo. This dialog
-        /// has no Win32 knowledge — the caller is responsible for probing/registering with
-        /// user32 and only persisting on success.
+        /// Null when cancelled; <c>cleared</c> when the user removed the hotkey, otherwise the captured
+        /// combo. The dialog only captures: the caller registers the combo with user32 and persists it
+        /// only if that succeeds.
         /// </summary>
         Task<(bool cleared, uint mods, uint vk)?> ShowHotkeyRecorderDialogAsync(string title, uint currentMods, uint currentVk);
     }

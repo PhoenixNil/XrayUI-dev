@@ -51,13 +51,9 @@ namespace XrayUI.Services
 
     /// <summary>
     /// Validates a hand-written config profile: a complete xray config minus outbounds, which
-    /// XrayUI injects from the selected node.
-    ///
-    /// Checks JSON syntax and XrayUI's profile contract, not the full Xray schema or runtime
-    /// validity. Errors block the save; warnings flag possible configuration mistakes.
-    /// Both are returned as enums rather than messages so this file stays
-    /// free of WinAppSDK — it is source-linked into XrayUI.Tests, and the localized text is
-    /// assembled by the editor window.
+    /// XrayUI injects from the selected node. Checks JSON syntax and XrayUI's own contract, not the
+    /// Xray schema. Errors block the save, warnings don't. Results are enums because this file is
+    /// linked into XrayUI.Tests and has to stay free of WinAppSDK; the editor localizes them.
     /// </summary>
     public static class ConfigProfileJson
     {
@@ -68,10 +64,9 @@ namespace XrayUI.Services
         /// <summary>Parse depth cap; also bounds <see cref="Materialize"/>'s recursion.</summary>
         private const int MaxDepth = 64;
 
-        /// <summary>Outbound tags XrayUI injects, so a profile's routing may target them. Kept in
-        /// agreement with XrayConfigBuilder.BuildOutbounds' profileMode branch, which emits them.
-        /// chain-entry only exists for chained nodes, but naming it is not an error — the user
-        /// may well be running a chain.</summary>
+        /// <summary>Outbound tags XrayUI injects, so a profile's routing may target them. Has to match
+        /// the profileMode branch of XrayConfigBuilder.BuildOutbounds. chain-entry exists for chained
+        /// nodes only, but naming it is no error: the user may be running one.</summary>
         public static readonly string[] InjectedOutboundTags =
         [
             XrayConfigConstants.ProxyOutboundTag,
@@ -82,15 +77,10 @@ namespace XrayUI.Services
         ];
 
         /// <summary>
-        /// Forces every object in the tree to build its backing dictionary.
-        /// <see cref="JsonNode.Parse(string, JsonNodeOptions?, JsonDocumentOptions)"/> happily
-        /// accepts duplicate members and defers the conflict to whenever that particular object is
-        /// first indexed or enumerated — where it surfaces as an <see cref="ArgumentException"/>,
-        /// not a <see cref="JsonException"/>. Left alone, the top level blew up on the first
-        /// ContainsKey below (escaping this method's catch, and with it the editor's Save handler,
-        /// as an unhandled UI-thread exception), while nested duplicates passed validation
-        /// outright and only failed at config-build time — after the unusable profile had been
-        /// saved. Doing it here puts both inside the try.
+        /// Forces every object in the tree to build its dictionary. JsonNode.Parse accepts duplicate
+        /// members and throws only when that object is first indexed or enumerated, as an
+        /// <see cref="ArgumentException"/>. Doing it here brings duplicates at any depth inside
+        /// Validate's try.
         /// </summary>
         private static void Materialize(JsonNode? node)
         {
@@ -156,8 +146,8 @@ namespace XrayUI.Services
             {
                 var tunSettings = tun["settings"] as JsonObject;
 
-                // TunService hardcodes this alias in its netsh route/DNS cleanup commands, so a
-                // different name leaves stale routes behind after a disconnect with no error.
+                // TunService finds the routes and DNS to clean up by this adapter name, so any other
+                // would leave stale ones behind after a disconnect, with no error.
                 if (AsString(tunSettings?["name"]) != XrayConfigConstants.TunInterfaceName)
                     return new(null, ConfigProfileError.TunInterfaceNameMismatch);
 
@@ -186,10 +176,9 @@ namespace XrayUI.Services
             AsPort(FindSystemProxyInbound(inbounds)?["port"]);
 
         /// <summary>
-        /// The inbound tag route tests should claim traffic arrives on: the TUN inbound in TUN
-        /// mode, otherwise the inbound the system proxy points at. A profile names its inbounds
-        /// freely, and an inboundTag rule only matches the tag actually in play. Null when that
-        /// inbound has no tag (no inboundTag rule can name it then) or there is no such inbound.
+        /// The inbound tag route tests claim traffic arrives on: the TUN inbound in TUN mode,
+        /// otherwise the one the system proxy points at. A profile names its inbounds freely, and an
+        /// inboundTag rule only matches the tag in play. Null when that inbound is missing or untagged.
         /// </summary>
         public static string? FindRouteTestInboundTag(JsonArray inbounds, bool tunMode) =>
             AsString((tunMode ? FindTunInbound(inbounds) : FindSystemProxyInbound(inbounds))?["tag"]);

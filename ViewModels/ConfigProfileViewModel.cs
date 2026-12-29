@@ -10,13 +10,10 @@ using XrayUI.Services;
 namespace XrayUI.ViewModels
 {
     /// <summary>
-    /// Backs the config-profile window: two fixed slots (TUN and system proxy), each either
-    /// running the generated config or a hand-written profile from
-    /// <c>%LocalAppData%\XrayUI\profiles\</c>.
-    ///
-    /// Save is the only path that writes. It checks JSON syntax and the profile contract;
-    /// Xray checks the assembled configuration when the user connects. Saving or enabling a
-    /// profile does not guarantee that the core will accept it.
+    /// Backs the config-profile window: two fixed slots (TUN and system proxy), each running either
+    /// the generated config or a hand-written profile. Save is the only path that writes. It checks
+    /// JSON syntax and the profile contract; whether the core accepts the config only shows on the
+    /// next connect.
     /// </summary>
     public partial class ConfigProfileViewModel : ObservableObject
     {
@@ -24,8 +21,7 @@ namespace XrayUI.ViewModels
         private readonly ConfigProfileStore _profiles;
         private readonly IDialogService _dialogs;
 
-        /// <summary>Lets error dialogs root in the profile window instead of MainWindow,
-        /// which would render them behind it.</summary>
+        /// <summary>The hosting window's root, so error dialogs open on that window.</summary>
         public Func<XamlRoot?>? GetXamlRoot { get; set; }
 
         /// <summary>Returns the config the selected node would run next, or null when nothing
@@ -59,14 +55,11 @@ namespace XrayUI.ViewModels
 
         // ── Slot selection ────────────────────────────────────────────────────
 
-        /// <summary>Slot indices, in the order the Segmented declares its items. Named rather
-        /// than spelled 0/1 inline: reordering the two segments in XAML has to flip the mapping
-        /// in three places at once, and bare literals give no hint of that.</summary>
+        // In the order the Segmented declares its items.
         private const int ProxySlotIndex = 0;
         private const int TunSlotIndex = 1;
 
-        /// <summary>Which slot the editor is showing. An index rather than a bool because it
-        /// binds straight to Segmented.SelectedIndex, the same shape the theme picker uses.</summary>
+        /// <summary>The slot on show; an index because it binds to Segmented.SelectedIndex.</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsTunSlot))]
         public partial int SelectedSlotIndex { get; private set; }
@@ -83,10 +76,6 @@ namespace XrayUI.ViewModels
 
         public bool CanEdit => IsLoaded && !IsBusy;
 
-        /// <summary>TUN and system proxy are separate configs because they describe different
-        /// inbound stacks. Which one a slot requires is not spelled out in the window: the
-        /// segment label says it, and getting it wrong is a hard save-time error naming the
-        /// exact problem, so a permanent line of chrome would only repeat the validator.</summary>
         public bool IsTunSlot => SelectedSlotIndex == TunSlotIndex;
 
         /// <summary>Whether the shown slot runs its profile instead of the generated config.
@@ -132,9 +121,8 @@ namespace XrayUI.ViewModels
         // ── Load ──────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// Picks the slot to open on — the current mode, so the config the user is about to run
-        /// is the one they see first. The window loads this slot after its controls are loaded;
-        /// the picker's temporary selection during initialization cannot change it.
+        /// Opens on the current mode's slot, the config the user is about to run. The picker's
+        /// temporary selection during initialization can't change it.
         /// </summary>
         public void SetInitialSlot(bool tunSlot) =>
             SelectedSlotIndex = tunSlot ? TunSlotIndex : ProxySlotIndex;
@@ -167,8 +155,7 @@ namespace XrayUI.ViewModels
             IsProfileEnabled = enabled;
             SelectedSlotIndex = slotIndex;
 
-            // Both assignments above flag the editor dirty; this is the baseline for the slot
-            // that was just loaded, so clear it once here rather than suppressing each setter.
+            // The assignments above flagged the editor dirty.
             IsDirty = false;
             IsLoaded = true;
         }
@@ -192,8 +179,7 @@ namespace XrayUI.ViewModels
             ConfigProfileState state;
             try
             {
-                // The user's own text, not a reserialization of it — their formatting and
-                // comment-free layout survive the round trip.
+                // The user's own text, not a reserialization, so their formatting survives.
                 await _profiles.WriteAsync(tunSlot, EditorText);
 
                 var settings = await _settings.LoadSettingsAsync();
@@ -219,12 +205,10 @@ namespace XrayUI.ViewModels
             IsDirty = false;
             ProfileStateChanged?.Invoke(this, state);
 
-            // "takes effect on the next connect" is only true when the slot is actually enabled;
-            // saving with the switch off writes the file but changes nothing about what runs.
+            // Saving with the switch off writes the file but changes nothing about what runs.
             var saved = IsProfileEnabled ? L.ConfigProfile_Saved : L.ConfigProfile_SavedInactive;
 
-            // Warnings do not block the save, so they carry the confirmation too — a lone warning
-            // bar leaves the user unsure whether anything was written.
+            // Warnings don't block the save, so the bar has to say it was written as well.
             var warnings = DescribeWarnings(result.Warnings);
             if (warnings is null) ShowInfo(saved);
             else ShowWarning($"{saved} {warnings}");
@@ -288,10 +272,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Re-reads the current slot from disk after the user has been editing the file outside
-        /// the app. Refuses when the editor itself has unsaved changes: silently replacing them
-        /// would trade one kind of lost work for another, so the two are surfaced instead and the
-        /// user decides which to keep.
+        /// Re-reads the current slot after the user edited the file outside the app. With unsaved
+        /// changes in the editor too, it only reports the conflict and leaves the choice to the user.
         /// </summary>
         public async Task ReloadFromDiskAsync()
         {

@@ -69,8 +69,7 @@ namespace XrayUI.Views
                 var result = await ViewModel.ConfirmAndImportPresetAsync();
                 if (result is null) return;
 
-                // Both extras share the format string's single trailing slot, so no new
-                // placeholder is needed for the second one.
+                // Both extras share the format string's single trailing slot.
                 var advanced = (result.ImportedAdvancedRouting ? L.Personalize_ImportAdvancedSuffix : "")
                     + (result.ImportedProfiles > 0 ? L.Personalize_ImportProfilesSuffix : "");
                 ShowInfo(InfoBarSeverity.Success,
@@ -177,11 +176,8 @@ namespace XrayUI.Views
         }
 
         // ── Hotkeys ───────────────────────────────────────────────────────────
-        // Capture happens in a dialog (HotkeyRecorderControl, shown via IDialogService) rather
-        // than inline on the row — easier to discover than "click then press keys" for users
-        // unfamiliar with the pattern. The dialog itself has no Win32 knowledge; the actual
-        // RegisterHotKey probe happens here, after it closes, so a conflict can be reported and
-        // the previous (unchanged) binding re-asserted without the dialog needing to know about it.
+        // The dialog only captures. RegisterHotKey is probed here once it closes, so a conflict can
+        // be reported and the previous binding restored.
 
         private async void HotkeyButton_Click(object sender, RoutedEventArgs e)
         {
@@ -214,10 +210,7 @@ namespace XrayUI.Views
             ShowHotkeySaved(L.Personalize_HotkeySavedMsg);
         }
 
-        // The hotkey is live the moment this fires (RegisterHotKey already succeeded above) —
-        // independent of the page's "完成" button, which only persists it to disk for next
-        // launch. This confirms that to the user instead of leaving the button's silent text
-        // change as the only feedback.
+        // The hotkey is live by now, and "完成" only persists it for the next launch, so say so.
         private void ShowHotkeySaved(string message)
         {
             HotkeySavedInfoBar.Message = message;

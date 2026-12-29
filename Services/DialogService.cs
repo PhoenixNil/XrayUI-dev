@@ -12,9 +12,8 @@ using XrayUI.Views;
 
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// Builds and shows ContentDialogs using a deferred XamlRoot (captured on first use).
-    /// </summary>
+    /// <param name="xamlRootFactory">Asked for every dialog that isn't given a root of its own, not
+    /// cached: MainWindow brings itself back into view first.</param>
     public class DialogService(Func<XamlRoot?> xamlRootFactory) : IDialogService
     {
         // Wrap and cap plain messages so short notices do not expand to the dialog's max width.
@@ -204,8 +203,7 @@ namespace XrayUI.Services
             };
             var txtFinalmask = CreateJsonTextBox("Finalmask (JSON)", existing?.Finalmask);
 
-            // WireGuard. Literal English headers, matching the other technical fields above
-            // (SNI / UUID / PublicKey (Reality) / Flow (VLESS)).
+            // WireGuard. Literal English headers, like the other technical fields above.
             var txtWgPrivateKey = new TextBox { Header = "Private Key", Text = existing?.WgPrivateKey ?? string.Empty };
             var txtWgPublicKey = new TextBox { Header = "Peer Public Key", Text = existing?.WgPublicKey ?? string.Empty };
             var txtWgPreSharedKey = new TextBox { Header = "Pre-shared Key", Text = existing?.WgPreSharedKey ?? string.Empty };
@@ -285,7 +283,6 @@ namespace XrayUI.Services
                 Show(hasTransport && net == "xhttp", rowXhttpMode, rowXhttpExtra);
                 Show(hasTls || proto == "hysteria2", rowSni, rowAllowInsecure);
                 Show(hasTls, rowFp);
-                // REALITY authenticates by public key and has no tlsSettings.
                 Show((hasTls && !hasReality) || proto == "hysteria2", rowPinnedCert, rowUseSystemCa);
                 Show(proto == "vless" && sec == "tls", rowEchConfigList);
                 Show(hasReality, rowPk, rowSid, rowSpx);
@@ -294,10 +291,9 @@ namespace XrayUI.Services
                     rowWgLocalAddress, rowWgMtu, rowWgReserved);
             }
 
-            // anytls is never plaintext, so it is not offered "none" at all: picking it would only
-            // hide the TLS rows while the save below quietly turns it back into tls. Every other
-            // protocol keeps it (trojan too: the core allows plaintext trojan to a private address).
-            // "none" only ever sits first: the list starts with it and it is put back there.
+            // anytls is never plaintext, so it gets no "none": the save below would quietly turn it back
+            // into tls. Every other protocol keeps it (the core allows plaintext trojan to a private
+            // address). "none" always sits first.
             void SyncSecurityChoices(string? proto)
             {
                 bool hasNone = cmbSecurity.Items[0]?.ToString() == "none";
@@ -351,10 +347,9 @@ namespace XrayUI.Services
                 Content = form,
                 MaxHeight = 520,
                 VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
-                // Padding gives the scrollbar its own gutter so it doesn't crowd the
-                // form; the matching negative margin lets that gutter overlap the
-                // dialog's existing right padding, so the form content stays centered
-                // (left/right whitespace symmetric) and aligned with the title.
+                // The padding gives the scrollbar its own gutter, and the matching negative margin
+                // takes it out of the dialog's right padding, so the form stays centered under the
+                // title.
                 Padding = new Thickness(0, 0, 14, 0),
                 Margin = new Thickness(0, 0, -14, 0)
             };
@@ -389,15 +384,12 @@ namespace XrayUI.Services
             entry.Fingerprint = txtFp.Text.Trim();
             entry.AllowInsecure = chkAllowInsecure.IsChecked == true;
             entry.UseSystemCa = chkUseSystemCa.IsChecked == true;
-            // Hand entry is the only path that needs cleaning: cert viewers copy digests with
-            // colons (openssl, Firefox) or spaces (Windows certmgr). Measured against the shipped
-            // core — it tolerates colons and either case itself, but rejects the spaced form with
-            // "incorrect pinnedPeerCertSha256 length". Links and Clash configs carry bare hex, so
-            // those paths store what they were given.
+            // Only hand entry needs cleaning: cert viewers copy digests with colons (openssl, Firefox)
+            // or spaces (Windows certmgr). The core takes colons and either case, but rejects spaces
+            // with "incorrect pinnedPeerCertSha256 length".
             entry.PinnedPeerCertSha256 = txtPinnedCert.Text
                 .Trim().Replace(":", string.Empty).Replace(" ", string.Empty);
-            // EchForceQuery is deliberately left as it was: the core dropped the option, so
-            // there is no control for it, and an imported link's value should round-trip.
+            // EchForceQuery is left alone on purpose; see ServerEntry.EchForceQuery.
             entry.EchConfigList = txtEchConfigList.Text.Trim();
             entry.PublicKey = txtPk.Text.Trim();
             entry.ShortId = txtSid.Text.Trim();
@@ -418,9 +410,8 @@ namespace XrayUI.Services
             }
             else if (entry.Protocol == "anytls")
             {
-                // anytls has no transport choice — pin TCP. It keeps its TLS-vs-REALITY selection
-                // (a stray "none" coerces up to tls, since anytls is always encrypted). Drop state
-                // the hidden network combo carried over from another protocol.
+                // Always TCP and always encrypted: drop what the hidden network combo carried over, and
+                // turn a stray "none" into tls.
                 entry.Network = "tcp";
                 if (entry.Security != "reality")
                     entry.Security = "tls";
@@ -480,10 +471,9 @@ namespace XrayUI.Services
                 entry.EchForceQuery = string.Empty;
             }
 
-            // Same rule for the certificate pin and REALITY keys: gated on protocol AND security,
-            // not Security alone, because ss shares the same combobox while BuildSsOutbound reads
-            // neither, and switching away from a REALITY node must not leave pbk/sid/spx behind.
-            // These are the protocols whose outbound goes through BuildStreamSettings.
+            // Same rule for the certificate pin and the REALITY keys. Gated on protocol as well as
+            // Security, because ss shares that combobox but BuildSsOutbound reads neither; these are
+            // the protocols whose outbound goes through BuildStreamSettings.
             bool hasStreamSecurity = entry.Protocol is "vmess" or "vless" or "trojan" or "anytls";
             bool pinApplies = entry.Protocol == "hysteria2"
                 || (hasStreamSecurity && string.Equals(entry.Security, "tls", StringComparison.OrdinalIgnoreCase));
@@ -667,7 +657,7 @@ namespace XrayUI.Services
             return (CurrentPortValue(), lanToggle.IsOn);
         }
 
-        // ── Error ─────────────────────────────────────────────────────────────
+        // ── Confirmations, hotkey recorder, errors ────────────────────────────
 
         public async Task<bool> ShowConfirmationAsync(string title, string message, string? confirmText = null,
             string? cancelText = null, bool isDanger = false, XamlRoot? xamlRoot = null)
@@ -817,10 +807,9 @@ namespace XrayUI.Services
                 }
                 catch (OperationCanceledException) when (cts.IsCancellationRequested)
                 {
-                    // Real user cancel — swallow here, we rethrow a fresh OCE below based on cts state.
-                    // Any *other* OperationCanceledException (e.g. HttpClient.Timeout throwing
-                    // TaskCanceledException with its own internal token) must not be swallowed —
-                    // it falls through to the generic catch so the caller can surface the failure.
+                    // User cancel: rethrown below, based on cts state. Any other
+                    // OperationCanceledException (HttpClient.Timeout throws one with its own token)
+                    // falls through to the generic catch, so the caller can report the failure.
                 }
                 catch (Exception ex)
                 {
@@ -959,14 +948,8 @@ namespace XrayUI.Services
 
         // ── App update confirm ────────────────────────────────────────────────
 
-        /// <summary>
-        /// Content width of the update dialog's notes list, inside ContentDialog's own padding.
-        /// Sized so a typical changelog line still fits on one row; longer ones wrap onto the
-        /// hanging indent that <see cref="BuildNoteLine"/> sets up, which is why it can stay
-        /// well below what the longest line would need. It also has to cover the bullet column
-        /// and <see cref="ScrollBarGutter"/>, neither of which holds text, so trimming it back
-        /// toward the bare text width costs a good dozen characters a line.
-        /// </summary>
+        /// <summary>Width of the update dialog's content, including the bullet column and
+        /// <see cref="ScrollBarGutter"/>. A typical changelog line still fits on one row.</summary>
         private const double UpdateContentWidth = 392;
 
         /// <summary>Right gutter kept clear inside the notes list for the overlay scrollbar.</summary>
@@ -984,10 +967,8 @@ namespace XrayUI.Services
             // No notes → no Content at all: the dialog stays a compact title + buttons.
             if (notes.Count > 0)
             {
-                // Grid root, not StackPanel: a StackPanel root breaks the measure chain and
-                // ContentDialog clips tall content instead of letting the notes list scroll.
-                // Fixed width keeps the dialog compact — without it the longest note line
-                // stretches it toward ContentDialog's max width.
+                // Grid root: under a StackPanel root ContentDialog clips tall content instead of
+                // letting the list scroll. Fixed width, or the longest note would stretch the dialog.
                 var root = new Grid { Width = UpdateContentWidth };
                 root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // notes header
                 root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // notes list
@@ -1016,13 +997,9 @@ namespace XrayUI.Services
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                     HorizontalScrollMode = ScrollMode.Disabled,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    // WinUI scrollbars are overlays: they paint on top of the content rather
-                    // than taking layout space, so without this gutter the expanded mouse
-                    // scrollbar covers the last dozen pixels of every note line. Whether it
-                    // overlays at all depends on the "always show scrollbars" accessibility
-                    // setting, so reserving the space is the only way to get the same result
-                    // under both. The gutter is unconditional because whether the list will
-                    // overflow is not known until after layout.
+                    // WinUI scrollbars normally overlay the content, so without a gutter the expanded
+                    // one covers the end of every line. Unconditional, because whether the list
+                    // overflows isn't known before layout.
                     Padding = new Thickness(0, 0, ScrollBarGutter, 0),
                 };
                 Grid.SetRow(scroller, 1);
@@ -1057,8 +1034,7 @@ namespace XrayUI.Services
             {
                 Text = text,
                 FontSize = 14,
-                // Default leading is tight for CJK once a line wraps; 20 keeps a wrapped note
-                // readable without spacing the list out.
+                // The default leading is tight for wrapped CJK lines.
                 LineHeight = 20,
                 TextWrapping = TextWrapping.Wrap,
             };
@@ -1255,11 +1231,6 @@ namespace XrayUI.Services
 
         // ── Helpers ───────────────────────────────────────────────────────────
 
-        /// <summary>
-        /// Creates a ContentDialog pre-wired with the correct XamlRoot and theme.
-        /// Use object-initializer syntax to set the remaining properties.
-        /// </summary>
-        /// <param name="xamlRootOverride">If supplied, roots the dialog in this window instead of the MainWindow factory.</param>
         private ContentDialog CreateDialog(XamlRoot? xamlRootOverride = null) => new()
         {
             XamlRoot = xamlRootOverride ?? XamlRoot,
@@ -1272,13 +1243,9 @@ namespace XrayUI.Services
         private const string ConcealGlyph = "\uED1A";  // Hide
 
         /// <summary>
-        /// A PasswordBox whose header carries a reveal toggle on the right.
-        /// <para>
-        /// PasswordRevealMode is forced to Hidden rather than left at the default Peek: the
-        /// built-in peek button only shows up once the box has focus <em>and the user has typed
-        /// a character</em>. An existing server's password is assigned here in code, so peek is
-        /// dead on arrival and the value can never be read back (issue #124).
-        /// </para>
+        /// A PasswordBox with a reveal toggle in its header. The built-in Peek button only appears once
+        /// the user has typed, so it could never show an existing server's password, which is set here
+        /// in code.
         /// </summary>
         private static PasswordBox CreateRevealablePasswordBox(string header, string? value)
         {
@@ -1312,7 +1279,6 @@ namespace XrayUI.Services
             return box;
         }
 
-        /// <summary>Multi-line raw-JSON editor box (Finalmask / XHTTP extra).</summary>
         private static TextBox CreateJsonTextBox(string header, string? value) => new()
         {
             Header = header,
@@ -1324,11 +1290,8 @@ namespace XrayUI.Services
             Text = (value ?? string.Empty).Replace("\r\n", "\r").Replace("\n", "\r"),
         };
 
-        /// <summary>
-        /// The protocol ComboBox shows display names (e.g. "Shadowsocks") but stores the
-        /// stable business code (e.g. "ss") on each item's Tag, per the code-vs-display-string
-        /// convention used for persisted/compared state elsewhere in the app.
-        /// </summary>
+        /// <summary>The stable code ("ss") on the item's Tag, not the display name
+        /// ("Shadowsocks").</summary>
         private static string? GetProtocolCode(ComboBox combo) =>
             (combo.SelectedItem as ComboBoxItem)?.Tag as string;
 
@@ -1344,9 +1307,6 @@ namespace XrayUI.Services
             }
         }
 
-        /// <summary>
-        /// Two-column row: stretchable label on the left, fixed-size control on the right.
-        /// </summary>
         private static Grid CreateLabelRow(string label, FrameworkElement control)
         {
             var grid = new Grid { ColumnSpacing = 8 };
@@ -1360,9 +1320,6 @@ namespace XrayUI.Services
             return grid;
         }
 
-        /// <summary>
-        /// Horizontal row of pill-shaped preset buttons that write their value into <paramref name="target"/>.
-        /// </summary>
         private static StackPanel CreatePresetButtons(TextBox target, params (string label, string value)[] presets)
         {
             var panel = new StackPanel

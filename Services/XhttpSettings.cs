@@ -1,9 +1,6 @@
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// Shared constants and normalization for the XHTTP transport mode.
-    /// Used by parser, serializer, config builder, and dialog.
-    /// </summary>
+    /// <summary>The XHTTP transport modes.</summary>
     internal static class XhttpSettings
     {
         public const string Auto = "auto";
@@ -15,10 +12,8 @@ namespace XrayUI.Services
         public static readonly string[] Modes = [Auto, PacketUp, StreamUp, StreamOne];
 
         /// <summary>
-        /// Returns the canonical mode if value matches one (after trim + lower-invariant);
-        /// otherwise empty — the model stores "not set" (xray defaults to auto) as empty string.
-        /// A typo or a foreign "mode" value (grpc links reuse the key for gun/multi) can then
-        /// never produce an xray config that fails to load.
+        /// The canonical mode, or empty for "not set" (xray then uses auto) and for anything unknown: a
+        /// typo, or a grpc link's "mode" (gun/multi), must never produce a config that fails to load.
         /// </summary>
         public static string NormalizeMode(string? value)
         {

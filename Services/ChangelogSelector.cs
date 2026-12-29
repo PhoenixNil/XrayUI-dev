@@ -6,24 +6,15 @@ using XrayUI.Models;
 
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// Resolves one release's feed entry to one language.
-    /// Pure — no I/O, no dispatcher — so it is unit-tested directly.
-    /// </summary>
+    /// <summary>Resolves one release's feed entry to one language.</summary>
     internal static class ChangelogSelector
     {
         /// <param name="target">
-        /// The version actually being offered. Matching on it is not optional: the feed
-        /// carries a release's notes *before* its tag is pushed (release.yml's
-        /// changelog-gate requires that order), so the newest entry is regularly not the
-        /// one being installed — a client still on an older build would otherwise be shown
-        /// the upcoming version's notes under the current version's name. No match returns
-        /// empty, and the dialog then drops the notes section entirely.
+        /// The version being offered. The feed carries a release's notes before its tag is pushed
+        /// (release.yml's changelog-gate requires that order), so its newest entry is often not the
+        /// one being installed. No match returns empty, and the dialog drops the notes section.
         /// </param>
-        /// <param name="language">
-        /// UI language code from the resources (<c>"zh"</c> / <c>"en"</c>). When the
-        /// preferred language has no lines, the other one is used.
-        /// </param>
+        /// <param name="language">"zh" or "en". Falls back to the other when it has no lines.</param>
         public static List<string> SelectForVersion(
             ChangelogFeed? feed, Version target, string? language)
         {
@@ -35,8 +26,6 @@ namespace XrayUI.Services
             {
                 if (entry is null) continue;
                 if (!Version.TryParse(entry.Version, out var parsed)) continue;
-                // Normalized: the feed writes "1.19", which parses with Build/Revision -1,
-                // while a target built from "1.19.0" carries a zero Build.
                 if (AppVersion.CompareNormalized(parsed, target) != 0) continue;
 
                 var preferred = Clean(preferZh ? entry.Zh : entry.En);

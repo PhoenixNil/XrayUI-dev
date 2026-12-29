@@ -6,12 +6,8 @@ using Microsoft.UI.Windowing;
 namespace XrayUI.Helpers
 {
     /// <summary>
-    /// Turns a secondary <see cref="Window"/> into a modal dialog owned by another window.
-    ///
-    /// Extracted because the sequence is order-dependent in ways nothing in the API signals, and
-    /// getting it wrong fails silently — the window opens, just not modal. Every tool window in
-    /// the app needs the identical dance, so it lives here rather than being copied with its
-    /// explanatory comments into each one.
+    /// Turns a secondary <see cref="Window"/> into a modal dialog owned by another window. The order
+    /// of the steps matters, and getting it wrong fails silently: the window opens, just not modal.
     /// </summary>
     public static class ModalWindowHelper
     {
@@ -23,10 +19,7 @@ namespace XrayUI.Helpers
         [DllImport("User32.dll", CharSet = CharSet.Auto, EntryPoint = "SetWindowLong")]
         private static extern IntPtr SetWindowLong(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
-        /// <summary>
-        /// Makes <paramref name="window"/> a modal dialog owned by <paramref name="owner"/> and
-        /// shows it. Call after InitializeComponent and after the theme/backdrop are applied.
-        /// </summary>
+        /// <summary>Call after InitializeComponent, once theme and backdrop are applied.</summary>
         public static void ShowAsOwnedModal(this Window window, Window owner)
         {
             var presenter = OverlappedPresenter.CreateForDialog();

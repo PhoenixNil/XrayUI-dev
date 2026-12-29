@@ -29,13 +29,11 @@ namespace XrayUI.ViewModels
         private const string UngroupedChipKey      = "__ungrouped__";
         private const string FavoritesChipKey      = "__favorites__";
         private const string SubscriptionUserAgent = "v2rayN/7.22";
-        // Retry UA for providers that only emit a Clash/mihomo YAML config under a Clash-looking UA.
-        // Mimics Clash Verge Rev (a widely-used mihomo-based client); the "clash" substring is what
-        // most backends key on to serve their config — see the zero-hit retry in FetchSubscriptionNodesAsync.
+        // For providers that only serve a Clash/mihomo config, or only send subscription-userinfo, to
+        // a Clash-looking UA. Most backends key on the "clash" substring.
         private const string ClashUserAgent        = "clash-verge/v2.5.2";
-        // The traffic/expiry probe is best-effort and runs concurrently with the node fetch. Kept under
-        // the client timeout above so a stalled Clash-UA request can't hold an otherwise-finished
-        // refresh spinning — it is headers-only, so it has less to do anyway. See FetchSubscriptionNodesAsync.
+        // The traffic/expiry probe is best-effort and headers-only. Shorter than the client's own
+        // timeout, so a stalled one can't hold up a finished refresh for all of that.
         private static readonly TimeSpan SubscriptionMetaTimeout = TimeSpan.FromSeconds(8);
 
         // Localized labels — looked up lazily so language changes apply at startup.
@@ -54,10 +52,9 @@ namespace XrayUI.ViewModels
 
         private static HttpClient CreateSubscriptionHttpClient()
         {
-            // Covers the whole operation (connect + TLS + body read), not just the response headers.
-            // A subscription body is small enough that anything which will succeed lands well inside
-            // this; past it we would only be delaying the same error, and Update all multiplies the
-            // wait by ceil(count / MaxConcurrentRefresh).
+            // Covers the whole operation, body included. A subscription is small, so anything slower
+            // would only delay the same error, and Update all multiplies the wait by
+            // ceil(count / SubscriptionRefreshBatchRunner.MaxConcurrency).
             var client = new HttpClient(new HttpClientHandler
             {
                 Proxy = new RunningCoreOrSystemProxy(),
@@ -74,13 +71,11 @@ namespace XrayUI.ViewModels
         internal static Func<string?>? GetLocalProxyUrl { get; set; }
 
         /// <summary>
-        /// Routes subscription fetches through the running core's local proxy inbound instead of
-        /// trusting the Windows proxy settings. IsProxyRunning only says the core is up: in manual
-        /// mode the system proxy stays untouched, so a default HttpClient would fetch DIRECT, fail
-        /// on proxy-only links, and — because a failed attempt advances the schedule anchor — burn
-        /// the whole interval silently. GetProxy is consulted per request, so start/stop and port
-        /// edits are picked up without rebuilding the client. With the core stopped or no local
-        /// proxy inbound, this falls back to the system default.
+        /// Fetches subscriptions through the running core's local proxy rather than the Windows proxy
+        /// settings. In manual mode those stay untouched, so a default HttpClient would go direct, fail
+        /// on proxy-only links and, because a failed attempt advances the schedule anchor, silently
+        /// burn the whole interval. GetProxy is consulted per request, so start/stop and port edits
+        /// need no new client. Without a local port it falls back to the system default.
         /// </summary>
         private sealed class RunningCoreOrSystemProxy : IWebProxy
         {
@@ -109,10 +104,9 @@ namespace XrayUI.ViewModels
 
         // ── Grouping state ────────────────────────────────────────────────────
         private bool _suppressRebuild;
-        // True while RebuildAll is mid-flight. RebuildGroupChips recreates every chip
-        // object, so re-asserting SelectedChip (and the latency-sort fallback) would
-        // otherwise fire RebuildGroupedView again right before RebuildAll's own final
-        // call, rebuilding the visible list twice per change.
+        // True while RebuildAll runs. RebuildGroupChips recreates every chip, and re-asserting
+        // SelectedChip (or the latency-sort fallback) would otherwise rebuild the visible list right
+        // before RebuildAll's own final call does.
         private bool _rebuildAllInProgress;
         private List<SubscriptionEntry> _knownSubscriptions = [];
         private bool _scheduledRefreshRunning;
@@ -208,9 +202,7 @@ namespace XrayUI.ViewModels
         // promote a single active server to the top of the subset.
         public bool CanSortByActive => SelectedChip?.Kind == ServerGroupChip.ChipKind.All;
 
-        // Latency sorting is only meaningful once at least one server has been probed;
-        // before the first "test all" sweep there is nothing to order by, so the menu
-        // item stays disabled (with an explanatory tooltip), mirroring CanSortByActive.
+        // There is nothing to order by until a server has been probed.
         public bool CanSortByLatency => Servers.Any(s => s.LatencyMs.HasValue);
 
         // Shadow props for RadioMenuFlyoutItem.IsChecked TwoWay binding.
@@ -278,9 +270,8 @@ namespace XrayUI.ViewModels
 
         private Task _persistSelectionChain = Task.CompletedTask;
 
-        /// <summary>Persists the selection Id for the next launch. Writes are chained on
-        /// <see cref="_persistSelectionChain"/> so concurrent saves can never land out of
-        /// order. Drop superseded values during a rapid selection burst.</summary>
+        /// <summary>Persists the selection for the next launch. Chained, so saves can't land out of
+        /// order; a value superseded during a burst is dropped.</summary>
         private async Task PersistSelectedServerIdAsync(Task previous, string? id)
         {
             try { await previous; } catch { }
@@ -304,9 +295,8 @@ namespace XrayUI.ViewModels
         [ObservableProperty]
         public partial bool IsProxyRunning { get; set; }
 
-        /// <summary>Set by MainViewModel: hands the running session over to the currently
-        /// selected server (ControlPanel.SwitchToSelectedServerAsync). Used when a
-        /// subscription refresh replaces the node that carries the live connection.</summary>
+        /// <summary>Set by MainViewModel: hands the running session over to the selected server, for
+        /// when a subscription refresh replaces the node that carries it.</summary>
         public Func<Task>? RequestSwitchToSelectedServer { get; set; }
 
         partial void OnIsProxyRunningChanged(bool value)
@@ -417,12 +407,9 @@ namespace XrayUI.ViewModels
         /// <summary>Raised after the list is loaded from or saved to servers.json.</summary>
         public event EventHandler? ServersChanged;
 
-        // Serializes servers.json writers the way _settingsWriteLock already does for settings.json.
-        // SaveServersAsync snapshots and serializes synchronously, then awaits a temp-write + atomic
-        // File.Replace; two overlapping saves therefore commit in whatever order their writes happen
-        // to finish, and an older snapshot landing last rolls the file back over the newer one. The
-        // wait resumes on the UI thread, so the snapshot is taken by whichever writer holds the lock —
-        // the last commit is always the newest list. Update all made this routine rather than rare.
+        // Serializes the servers.json writers. SaveServersAsync snapshots at once but commits later,
+        // so of two overlapping saves the older snapshot could land last. The wait resumes on the UI
+        // thread, so whoever holds the lock snapshots the newest list.
         private async Task SaveAsync()
         {
             await _serversWriteLock.WaitAsync();
@@ -506,10 +493,8 @@ namespace XrayUI.ViewModels
             _rebuildAllInProgress = true;
             try
             {
-                // If the server set changed out from under a latency sort (e.g. a subscription
-                // refresh or preset import replaced entries with fresh, untested ones), the
-                // sort has nothing to order by — fall back to Default so the menu doesn't keep
-                // a now-disabled item checked, mirroring the Active-chip guard.
+                // A refresh or an import can replace every probed entry and leave a latency sort with
+                // nothing to order by; don't keep a disabled menu item checked.
                 if (SortMode == ServerSortMode.Latency && !CanSortByLatency)
                     SortMode = ServerSortMode.Default;
 
@@ -621,11 +606,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Display name of the group a node belongs to — the subscription it came from, or the
-        /// ungrouped label for manually added nodes. Shares <see cref="SubscriptionLabel"/> with the
-        /// chips built in <see cref="RebuildGroupChips"/>, and repeats the orphan case, so the detail
-        /// pane and the filter dropdown can't disagree on a node's group. Favorites is not a group:
-        /// it is a cross-cutting flag, so it never appears here.
+        /// The group a node belongs to: its subscription, or the ungrouped label for a manual node.
+        /// Uses the labels of the chips in <see cref="RebuildGroupChips"/>, orphans included. Favorites
+        /// is a flag rather than a group, so it never appears here.
         /// </summary>
         public string GetGroupDisplayName(ServerEntry? server)
         {
@@ -669,8 +652,6 @@ namespace XrayUI.ViewModels
                 ServerSortMode.Protocol =>
                     filtered.OrderBy(s => s.Protocol ?? string.Empty, StringComparer.OrdinalIgnoreCase),
                 ServerSortMode.Latency =>
-                    // Ascending by measured ms; untested (null) and failed/timeout
-                    // (negative sentinel) are bucketed last, then kept stable by ms.
                     filtered
                         .OrderBy(s => LatencySortBucket(s.LatencyMs))
                         .ThenBy(s => s.LatencyMs ?? int.MaxValue),
@@ -681,9 +662,7 @@ namespace XrayUI.ViewModels
             OnPropertyChanged(nameof(CanReorderInCurrentChip));
         }
 
-        // Latency sort ordering buckets: 0 = a real measurement (sorted by ms),
-        // 1 = failed/timeout (negative sentinel), 2 = never tested (null). Failures and
-        // untested both sink below real results, with untested last.
+        // Real results first, then failures (negative), then untested (null).
         private static int LatencySortBucket(int? latencyMs) => latencyMs switch
         {
             null   => 2,
@@ -692,9 +671,8 @@ namespace XrayUI.ViewModels
         };
 
         /// <summary>
-        /// Raised once whenever the known-subscription set changes — added, refreshed, renamed or
-        /// deleted. A rename changes what a node's group is called without touching the node, so
-        /// <see cref="ServerEntry"/> property notifications can't cover it; this is that signal.
+        /// Raised when a subscription is added, edited or deleted. A rename changes what a node's group
+        /// is called without touching the node itself.
         /// </summary>
         public event Action? GroupNamesChanged;
 
@@ -763,10 +741,8 @@ namespace XrayUI.ViewModels
             }
             finally
             {
-                // Keep per-row latency values streaming during the sweep, but only rebuild
-                // the whole collection once after the last result. Capture and clear the
-                // pending state before rebuilding so an exception cannot leave the next run
-                // carrying stale batch state.
+                // Latencies stream in during the sweep, but the list is rebuilt once, at the end. The
+                // pending flag is cleared first, so an exception can't leak it into the next run.
                 var refreshLatencySort = _latencySortRefreshPending
                     && SortMode == ServerSortMode.Latency;
                 _latencySortRefreshPending = false;
@@ -784,8 +760,6 @@ namespace XrayUI.ViewModels
                 ? TestRealLatenciesAsync(servers)
                 : TestConnectLatenciesAsync(servers);
 
-        // "connect" mode: direct TCP-handshake probe to each server endpoint, in parallel
-        // (capped concurrency). No proxy core involved.
         private async Task TestConnectLatenciesAsync(List<ServerEntry> servers)
         {
             using var throttle = new SemaphoreSlim(MaxConcurrentProbes);
@@ -796,9 +770,8 @@ namespace XrayUI.ViewModels
                 await throttle.WaitAsync();
                 try
                 {
-                    // ProbeAsync is already async I/O, awaited directly (no Task.Run hop). No
-                    // ConfigureAwait(false): the continuation resumes on the UI thread (WinUI
-                    // sync context), so ApplyLatencyResult's bound updates are safe.
+                    // No ConfigureAwait(false): ApplyLatencyResult updates bound state, so it has to
+                    // resume on the UI thread.
                     var result = await _latencyProbe.ProbeAsync(server, Servers, timeout);
                     ApplyLatencyResult(server, result.Status == LatencyProbeStatus.Success
                         ? result.Milliseconds ?? -1
@@ -813,15 +786,11 @@ namespace XrayUI.ViewModels
             await Task.WhenAll(tasks);
         }
 
-        // "real" mode: route a real HTTP request through each server via a dedicated throwaway
-        // xray core. Works even when nothing is connected and never touches the live session.
-        // ProbeAllAsync marshals ApplyLatencyResult back onto the UI thread.
         private Task TestRealLatenciesAsync(List<ServerEntry> servers)
             => _realLatencyProbe.ProbeAllAsync(servers, Servers, ApplyLatencyResult);
 
-        // Single-node test from a row's context menu, through the toolbar sweep's own probe so
-        // the two numbers compare. Progress shows only on the row (ServerEntry.IsTestingLatency):
-        // IsTestingLatencies stays false, so the toolbar never reads as a full sweep running.
+        // Single-node test from a row's context menu, through the sweep's own probe so the two
+        // numbers compare. Progress shows only on the row: IsTestingLatencies stays false.
         [RelayCommand]
         private async Task TestServerLatency(ServerEntry? server)
         {
@@ -845,18 +814,16 @@ namespace XrayUI.ViewModels
             }
         }
 
-        // Not while this row is already testing or a sweep (which covers this row anyway) is
-        // running, nor for a chain that can't run at all (a hop missing, or entry == exit):
-        // the Start button's own gate.
+        // Not while this row or a sweep is testing, nor for a chain that can't run, which is the
+        // Start button's own gate.
         public bool CanTestServerLatency(ServerEntry server) =>
             !server.IsTestingLatency
             && !IsTestingLatencies
             && CanRunServer(server);
 
-        // Per-result bookkeeping shared by both probe modes (always invoked on the UI thread,
-        // serially): record the latency, unlock the latency-sort option once the first result
-        // lands, and refresh latency sorting immediately for a standalone result or defer it
-        // until the current batch ends. The flags are reset for each TestAllLatencies run.
+        // Shared by both probe modes, always on the UI thread: records the latency and unlocks the
+        // latency sort on the first result. With that sort on, it re-sorts at once for a single test
+        // and at the end of a sweep.
         private bool _latencySortUnlocked;
         private bool _latencySortRefreshPending;
         private void ApplyLatencyResult(ServerEntry server, int latencyMs)
@@ -919,9 +886,8 @@ namespace XrayUI.ViewModels
         // ── Subscriptions ─────────────────────────────────────────────────────
 
         /// <summary>
-        /// Gives manually-triggered and scheduled batches one bounded fan-out and one error policy.
-        /// The entries are a snapshot so editing or deleting subscriptions while a batch is in
-        /// flight cannot invalidate its enumeration.
+        /// One bounded fan-out and one error policy for manual and scheduled batches. The entries are a
+        /// snapshot, so editing or deleting subscriptions mid-batch can't invalidate the enumeration.
         /// </summary>
         private async Task RefreshSubscriptionsAsync(
             IReadOnlyList<SubscriptionEntry> subscriptions,
@@ -964,19 +930,17 @@ namespace XrayUI.ViewModels
                     }
                     finally
                     {
-                        // Released when THIS entry finishes, not when the whole batch does. A
-                        // batch-wide release would leave an early-finished entry's refresh button
-                        // silently dead until the slowest entry completes — and could strip a
-                        // reservation a newer batch legitimately took for the same id meanwhile.
+                        // Released when this entry finishes, not when the batch does: a batch-wide
+                        // release would keep its refresh button dead until the slowest entry completes,
+                        // and could strip a reservation a newer batch took for the same id meanwhile.
                         _refreshingSubscriptionIds.Remove(sub.Id);
                     }
 
-                    // A URL edit saved after the refetch loop's last look had its own refetch
-                    // swallowed by the reservation just released. Everything from the release
-                    // above to the reserve inside the carry runs synchronously on the UI thread,
-                    // so nothing can steal the id in between. Fire-and-forget: this lambda still
-                    // holds one of the runner's slots, and awaiting a nested batch from here
-                    // could exhaust them.
+                    // A URL edit saved after the refetch loop's last look was denied its own refetch by
+                    // the reservation just released. Everything from that release to the reserve inside
+                    // the carry runs synchronously on the UI thread, so nothing can take the id in
+                    // between. Not awaited: this lambda holds one of the runner's slots, and nested
+                    // batches could exhaust them.
                     if (fetchedUrl is not null &&
                         !string.Equals(fetchedUrl, sub.Url, StringComparison.Ordinal) &&
                         IsKnownSubscription(sub))
@@ -986,9 +950,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Runs the refetch a tail-window URL edit was denied (see the carry comment above).
-        /// The old link's figures are dropped for the same reason CommitEditAsync drops them —
-        /// a different link is a different account.
+        /// Runs the refetch a URL edit was denied, see <see cref="RefreshSubscriptionsAsync"/>. A
+        /// different link is a different account, so the old figures are dropped first.
         /// </summary>
         private async Task CarryMissedUrlEditAsync(SubscriptionEntry sub)
         {
@@ -1004,19 +967,17 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Liveness check for an in-flight refresh: by reference, not id. Every live path shares
-        /// one instance (the dialog binds the entries in <see cref="_knownSubscriptions"/>), so a
-        /// same-id different-instance means the list was rebuilt underneath us — a mid-session
-        /// preset import, whose entries keep their exported ids. The stale object's result must
-        /// be discarded there just like after a delete, or its final upsert would overwrite the
-        /// freshly imported name, URL and cleared refresh schedule.
+        /// False once the entry was deleted or replaced, and an in-flight refresh has to drop its
+        /// result. By reference, not id: a preset import rebuilds the list with entries that keep their
+        /// exported ids, and the stale object's upsert would overwrite the imported name, URL and
+        /// cleared schedule.
         /// </summary>
         private bool IsKnownSubscription(SubscriptionEntry sub) =>
             _knownSubscriptions.Any(s => ReferenceEquals(s, sub));
 
         /// <summary>
-        /// An enabled schedule without an anchor came from an external/hand-edited settings file.
-        /// Anchor it at startup so enabling never causes an unexpected immediate network request.
+        /// An enabled schedule without an anchor comes from a hand-edited settings file. Anchoring it
+        /// at startup keeps it from causing an immediate network request.
         /// </summary>
         public async Task InitializeSubscriptionRefreshSchedulesAsync(DateTimeOffset now)
         {
@@ -1047,18 +1008,14 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Called from the UI dispatcher timer. Overlapping sweeps are excluded here; overlap
-        /// between a sweep and a manual refresh of the same entry is excluded one level down, by
-        /// the id reservation in <see cref="RefreshSubscriptionsAsync"/>.
+        /// Called by the UI timer, at startup and on connecting. Overlapping sweeps are excluded here,
+        /// overlap with a manual refresh of the same entry by the id reservation in
+        /// <see cref="RefreshSubscriptionsAsync"/>.
         /// </summary>
         /// <remarks>
-        /// Sweeps are skipped while the proxy is down. The fetch goes out through the system proxy,
-        /// and subscription URLs are commonly unreachable without it, so an unproxied sweep mostly
-        /// buys a ten-second timeout — and because a failed attempt still moves the anchor, it would
-        /// spend a whole interval's retry budget on a request that was never going to land. Nothing
-        /// is lost by waiting: the timer keeps ticking, so a schedule that comes due while
-        /// disconnected runs within a minute of the proxy coming up. Manual refresh and Update all
-        /// are unaffected — those are the escape hatch for a subscription URL that resolves direct.
+        /// Sweeps wait for the proxy: subscription URLs are commonly unreachable without it, and a
+        /// failed attempt would spend a whole interval. Nothing is lost, because connecting runs the
+        /// sweep again. Manual refresh and Update all are unaffected.
         /// </remarks>
         public async Task RefreshDueSubscriptionsAsync(DateTimeOffset now)
         {
@@ -1086,10 +1043,6 @@ namespace XrayUI.ViewModels
         [RelayCommand]
         private Task OpenSubscriptions() => ShowSubscriptionsDialogAsync(startOnManagePage: false);
 
-        /// <summary>
-        /// Same dialog, opened straight on the manage page. Used by entry points that name an
-        /// existing subscription (the detail pane's group link) rather than offering to add one.
-        /// </summary>
         public Task OpenSubscriptionsOnManagePageAsync() => ShowSubscriptionsDialogAsync(startOnManagePage: true);
 
         private async Task ShowSubscriptionsDialogAsync(bool startOnManagePage)
@@ -1143,21 +1096,16 @@ namespace XrayUI.ViewModels
 
         private static async Task<(List<ServerEntry>? entries, string? error)> FetchSubscriptionNodesAsync(SubscriptionEntry sub)
         {
-            // Kick off the traffic/expiry probe concurrently with the node fetch, headers-only so the
-            // clash config body is never downloaded. Deliberately not deferred until the node fetch
-            // shows no header: measured against real providers, ~95% emit `subscription-userinfo` only
-            // to a Clash-looking UA, which the v2rayN fetch below never sends. Probing lazily would
-            // therefore add a serial round trip to almost every refresh (a + b instead of max(a, b))
-            // to save a request on the rare provider that answers any UA.
+            // Runs alongside the node fetch, headers-only. Not deferred until that fetch shows no
+            // header: about 95% of real providers send subscription-userinfo only to a Clash-looking
+            // UA, so probing lazily would add a serial round trip to almost every refresh.
             var metaTask = FetchSubscriptionAsync(sub.Url, ClashUserAgent, headersOnly: true, timeout: SubscriptionMetaTimeout);
 
             var (raw, mainUsage, error) = await FetchSubscriptionAsync(sub.Url, userAgent: null);
 
-            // Best-effort, and applied even if node parsing fails below. The probe wins when it lands;
-            // the node response is the fallback for the minority of providers that do answer a v2rayN
-            // UA, so a probe that timed out no longer leaves stale figures on the card. A miss on both
-            // keeps the previous figures. A response that *did* carry the header mirrors it exactly, so
-            // a dropped quota/expiry clears — leaving a stale date would keep re-saving it forever.
+            // Applied even if node parsing fails below. The probe wins; the node response covers the
+            // few providers that answer any UA. With neither, the previous figures stay. A response
+            // that did carry the header is mirrored exactly, so a dropped quota or expiry clears.
             var usage = (await metaTask).usage ?? mainUsage;
             if (usage is { } u)
                 sub.Usage = u;
@@ -1169,13 +1117,9 @@ namespace XrayUI.ViewModels
 
             if (entries.Count == 0)
             {
-                // Nothing parsed as a v2rayN link list, and the first response wasn't YAML either.
-                // Many providers do UA-based content negotiation and only emit a Clash/mihomo config
-                // when the request *looks* like Clash, so the v2rayN fetch above never saw that YAML.
-                // Re-fetch once with a Clash UA before giving up. Only reached on a zero-hit first
-                // fetch, so normal link-list subscriptions never pay for this extra request. A network
-                // error on the retry is ignored: the first fetch succeeded, its content was just
-                // unparseable, so the NoParsed error below is the accurate outcome.
+                // Many providers only serve their Clash config to a Clash-looking UA, so try once more
+                // with one. A network error here is ignored: the first fetch succeeded, its content
+                // just wasn't parseable, so the NoParsed error below is the accurate outcome.
                 var (clashRaw, clashUsage, _) = await FetchSubscriptionAsync(sub.Url, ClashUserAgent);
 
                 // Same UA as the probe, so this response carries the header whenever the probe would
@@ -1201,11 +1145,9 @@ namespace XrayUI.ViewModels
             return (entries, null);
         }
 
-        // One subscription request, shared by the node fetch, the Clash-UA retry and the traffic probe.
-        // A null userAgent leaves the request with no UA of its own, so it inherits the shared client's
-        // default v2rayN UA. headersOnly skips the body (raw comes back null) for probes that only want
-        // the `subscription-userinfo` header; timeout overrides the shared client's. Never throws —
-        // failures come back in error, and usage is simply null when the provider didn't send the header.
+        // One subscription request. A null userAgent means the client's default v2rayN UA; headersOnly
+        // skips the body, so raw comes back null. Never throws: failures come back in error, and usage
+        // is null when the provider didn't send the header.
         private static async Task<(string? raw, SubscriptionUserInfo? usage, string? error)> FetchSubscriptionAsync(
             string url, string? userAgent, bool headersOnly = false, TimeSpan? timeout = null)
         {
@@ -1263,9 +1205,8 @@ namespace XrayUI.ViewModels
             return new SubscriptionUserInfo(up, down, total, expire);
         }
 
-        /// <summary>Returns the URL whose fetch result this refresh recorded, so the caller can
-        /// detect an edit that landed after the refetch loop's last look — during the apply /
-        /// save / handover / upsert awaits — and schedule the fetch that edit was denied.</summary>
+        /// <summary>Returns the URL whose result was recorded, so the caller can spot an edit that
+        /// landed after the refetch loop's last look.</summary>
         private async Task<string> RefreshSubscriptionAsync(SubscriptionEntry sub)
         {
             sub.IsBusy = true;
@@ -1275,24 +1216,21 @@ namespace XrayUI.ViewModels
                 var urlAtFetch = sub.Url;
                 var (newEntries, error) = await FetchSubscriptionNodesAsync(sub);
 
-                // An edit can change the URL while the fetch is in flight — the edit's own
-                // refetch is skipped by the id reservation, so this refresh carries it:
-                // refetch until the result matches the URL the entry currently has, instead
-                // of recording the old link's nodes and quota as a fresh fetch of the new one.
+                // An edit can change the URL while the fetch is in flight, and its own refetch is
+                // skipped by the id reservation. So refetch until the result matches the URL the
+                // entry has now.
                 while (!string.Equals(urlAtFetch, sub.Url, StringComparison.Ordinal))
                 {
                     urlAtFetch = sub.Url;
-                    // Same policy as CommitEditAsync: a different link is a different account.
-                    // The superseded fetch may have written the old link's userinfo after the
-                    // edit cleared it, and a provider that omits the header must not inherit it.
+                    // A different link is a different account. The superseded fetch may have written
+                    // the old figures after the edit cleared them, and a provider that sends none
+                    // would inherit those.
                     sub.Usage = default;
                     (newEntries, error) = await FetchSubscriptionNodesAsync(sub);
                 }
 
-                // Deleted — or replaced wholesale by a mid-session preset import — while the
-                // fetch was in flight: applying the result would re-add the nodes as an orphan
-                // group, and the finally's upsert would re-create (or overwrite) the settings
-                // entry with pre-delete/pre-import state.
+                // Deleted, or replaced by a preset import, while the fetch was in flight: applying
+                // the result would bring back the nodes or the old settings entry.
                 if (!IsKnownSubscription(sub)) return urlAtFetch;
 
                 if (newEntries == null)
@@ -1329,14 +1267,11 @@ namespace XrayUI.ViewModels
 
                     if (match.IsActive)
                     {
-                        // The node carrying the live connection survived the refresh: keep
-                        // the existing instance (it is removed and re-added in the batch
-                        // below) so _activeServer, the detail panel and the IsActive marker
-                        // stay valid — the tunnel is never touched. Identity-key fields are
-                        // equal by construction, but config outside the key (fingerprint,
-                        // ECH, finalmask, WireGuard keys, ...) may have changed, so carry
-                        // the full fresh config onto the live instance; the running session
-                        // keeps its old parameters until the next (re)connect.
+                        // The node carrying the live connection survived: keep its instance, so
+                        // _activeServer, the detail panel and the IsActive marker stay valid. Config
+                        // outside the identity key (fingerprint, ECH, finalmask, ...) may have
+                        // changed, so it is copied over; the session keeps its old parameters until
+                        // the next connect.
                         match.CopyConfigFrom(e);
                         newEntries[i] = match;
                         if (!string.IsNullOrWhiteSpace(match.Id))
@@ -1368,13 +1303,10 @@ namespace XrayUI.ViewModels
 
                 await SaveAsync();
 
-                // Connected to a node of THIS subscription that did not survive the refresh:
-                // hand the session over to the first fresh node instead of leaving a ghost
-                // tunnel whose node no longer exists in the list. Gated on hadActiveNode
-                // (captured before the mutation) rather than "no server is active anywhere"
-                // — the latter is also true after a preset import leaves the proxy running
-                // with no active marker, which would otherwise hijack the session on the
-                // next unrelated subscription refresh.
+                // The live node did not survive the refresh: hand the session to the first fresh
+                // node instead of leaving a tunnel whose node is gone. Gated on hadActiveNode rather
+                // than "no server is active": a preset import also leaves the proxy running with no
+                // active marker, and the next unrelated refresh would hijack that session.
                 if (hadActiveNode && IsProxyRunning && !Servers.Any(s => s.IsActive) &&
                     RequestSwitchToSelectedServer != null)
                 {
@@ -1397,9 +1329,9 @@ namespace XrayUI.ViewModels
                 }
                 finally
                 {
-                    // Cleared only after the upsert: the caller releases the id reservation
-                    // synchronously right after this method returns, so the refresh button
-                    // never shows enabled while a click on it would still hit the reservation.
+                    // After the upsert: the caller releases the id reservation right after this
+                    // returns, so the refresh button is never enabled while a click would still hit
+                    // it.
                     sub.IsBusy = false;
                 }
             }
@@ -1574,11 +1506,10 @@ namespace XrayUI.ViewModels
                 return;
             }
 
-            // Pass existing so dialog can pre-populate; dialog mutates and returns same ref on Primary
+            // On confirm the dialog mutates and returns this same instance.
             var result = await _dialogs.ShowEditServerDialogAsync(SelectedServer);
             if (result == null) return;
 
-            // result is the same object (mutated in-place by DialogService)
             await SaveAsync();
         }
 

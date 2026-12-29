@@ -16,12 +16,9 @@ namespace XrayUI.Services
     }
 
     /// <summary>
-    /// Reads the reason out of an xray "Failed to start" line. The core stays the judge of
-    /// what loads: nothing here predicts a rejection, it only recognizes one after the fact, so
-    /// the checks cannot drift from the core's own (which address counts as private, which
-    /// categories a .dat holds). An unrecognized log simply yields <see cref="CoreStartupProblem.Unknown"/>.
+    /// Reads the reason out of an xray "Failed to start" line. It only recognizes a rejection after
+    /// the fact and never predicts one, so it can't drift from the core's own checks.
     /// </summary>
-    /// <param name="Problem">The recognized cause.</param>
     /// <param name="OutboundTag">The outbound the core was building when it gave up, or null
     /// when the failure is not tied to one (routing, DNS) or the outbound had no tag.</param>
     /// <param name="Detail">The offending value for causes that have one, else null.</param>

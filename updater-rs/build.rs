@@ -1,8 +1,7 @@
-// Embeds the Win32 application manifest (asInvoker) into the updater binary.
-// Mirrors XrayUI.Updater/app.manifest: we start un-elevated and self-elevate at
-// runtime when the install dir actually needs admin rights. The explicit
-// asInvoker level is what keeps Windows' installer-detection heuristic from
-// force-prompting UAC just because the file name contains "update".
+// Embeds the Win32 application manifest (asInvoker) into the updater binary: we start
+// un-elevated and self-elevate at runtime when the install dir actually needs admin
+// rights. The explicit asInvoker level is what keeps Windows' installer-detection
+// heuristic from force-prompting UAC just because the file name contains "update".
 //
 // Also embeds a version resource. SignPath's artifact configuration requires
 // ProductName = "XrayUI-dev" and ProductVersion = <release version> on every

@@ -10,11 +10,10 @@ using System.Text;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// Where a running core answers route tests, plus two facts read back from the built config:
-    /// the inbound tag test requests claim to arrive on, so inboundTag-scoped rules see the tag
-    /// real traffic has (null when that inbound is untagged), and the first outbound's tag, which
-    /// is where xray sends anything no rule matches. A class so XrayService can swap it from the
-    /// process-exit callback and the UI thread can read it without tearing.
+    /// Where a running core answers route tests, plus two facts read from the built config: the
+    /// inbound tag test requests claim to arrive on (null when that inbound is untagged), and the
+    /// first outbound's tag, where xray sends anything no rule matches. A class, so the UI thread
+    /// can't read a torn value while the process-exit callback swaps it.
     /// </summary>
     public sealed record RouteTestEndpoint(int Port, string? InboundTag, string DefaultOutboundTag);
 

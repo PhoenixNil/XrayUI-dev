@@ -25,22 +25,16 @@ namespace XrayUI.Services
         private const string ReleaseApiUrl =
             "https://api.github.com/repos/PhoenixNil/XrayUI-dev/releases/latest";
 
-        // User-facing release notes live on the website, not in the GitHub release body —
-        // the release page stays a plain technical PR list, and the notes shown in-app can
-        // be written (and translated) for end users.
         private const string ChangelogUrl = "https://www.xrayui.site/changelog.json";
 
         private const string AppExeName     = "XrayUI-dev.exe";
         private const string UpdaterExeName = "XrayUI.Updater.exe";
 
-        // Which release-asset variant this build updates from. "-wasdk" zips bundle
-        // the Windows App SDK runtime in the app folder; plain zips rely on the
-        // machine-wide Windows App Runtime. The two must never cross-grade: the
-        // updater only overwrites, so a wasdk install fed a plain zip keeps the old
-        // runtime DLLs but gets an exe that ignores them and asks the bootstrapper
-        // for an installed runtime — instant startup failure on machines without
-        // one. WASDK_SELF_CONTAINED is defined in the csproj whenever the publish
-        // runs with -p:WindowsAppSDKSelfContained=true (see release.yml).
+        // Which release-asset variant this build updates from: "-wasdk" zips bundle the Windows App
+        // SDK runtime, plain ones rely on the installed one. They must never mix: the updater only
+        // overwrites files, so a plain zip over a wasdk install leaves an exe that asks for an
+        // installed runtime and fails to start on machines without one. The csproj defines
+        // WASDK_SELF_CONTAINED.
 #if WASDK_SELF_CONTAINED
         private const string AssetVariantSuffix = "-wasdk";
 #else
@@ -49,8 +43,6 @@ namespace XrayUI.Services
 
         public async Task<UpdateInfo?> CheckAsync(string? proxyUrl, CancellationToken ct)
         {
-            // Local builds carry the csproj default <Version>0.0.0-dev</Version>;
-            // skip so dev iteration never tries to "upgrade" to the latest public release.
             if (AppVersion.IsDevBuild) return null;
 
             using var client = CreateGithubClient(proxyUrl, TimeSpan.FromSeconds(20));
@@ -114,10 +106,9 @@ namespace XrayUI.Services
 
                 return ChangelogSelector.SelectForVersion(feed, info.NewVersion, language);
             }
-            // Only a real caller cancellation propagates. HttpClient.Timeout also raises
-            // OperationCanceledException (as TaskCanceledException) with ct untouched, and
-            // rethrowing that would let a slow changelog host suppress the whole update
-            // notification — the notes are decoration, they must never do that.
+            // HttpClient.Timeout also raises OperationCanceledException, with ct untouched. Only a
+            // real cancellation propagates: a slow changelog host must not cost the user the update
+            // notification.
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
@@ -162,8 +153,7 @@ namespace XrayUI.Services
                 throw new InvalidDataException(Loc.GetString("Update_ChecksumDownloadFailed") + ex.Message);
             }
 
-            // ── 2. zip — hash is computed during the streaming write so we don't ──
-            //    need a second pass over the (~100MB+) file just to verify.
+            // ── 2. zip, hashed while it is written to save a second pass over ~100 MB ──
             var zipPath = Path.Combine(downloadDir, info.ZipAssetName);
             var actualHash = await DownloadAndHashAsync(
                 client, info.ZipUrl, zipPath, info.ZipAssetName, progress, ct);
@@ -171,7 +161,7 @@ namespace XrayUI.Services
             if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(Loc.GetString("Update_ChecksumMismatch"));
 
-            // ── 4. Extract ──────────────────────────────────────────────────────────
+            // ── 3. Extract ──────────────────────────────────────────────────────────
             progress.Report(new ProgressDialogUpdate(Loc.GetString("Update_Extracting")));
             try
             {
@@ -182,7 +172,7 @@ namespace XrayUI.Services
                 throw new InvalidDataException(Loc.GetString("Update_ExtractFailed") + ex.Message);
             }
 
-            // ── 5. Sanity check extracted contents ──────────────────────────────────
+            // ── 4. Sanity check extracted contents ──────────────────────────────────
             progress.Report(new ProgressDialogUpdate(Loc.GetString("Update_Verifying")));
 
             var newAppExe     = Path.Combine(extractDir, AppExeName);
@@ -200,10 +190,9 @@ namespace XrayUI.Services
                     Loc.Format("Update_VersionMismatch", info.NewVersion, actualFileVersion));
             }
 
-            // ── 6. Stage a runnable copy of the CURRENT updater ─────────────────────
-            // We can't run the updater that's about to be overwritten — it must run
-            // from a location outside the install dir. Since the *new* updater hasn't
-            // been deployed yet, copy the currently-installed one.
+            // ── 5. Stage a runnable copy of the installed updater ───────────────────
+            // It overwrites the install dir, so it has to run from outside it. The installed one,
+            // because the new updater hasn't been deployed yet.
             var installDir = Path.GetDirectoryName(Environment.ProcessPath)
                              ?? AppContext.BaseDirectory;
             var currentUpdater = Path.Combine(installDir, UpdaterExeName);

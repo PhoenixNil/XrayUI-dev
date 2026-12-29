@@ -7,10 +7,8 @@ using XrayUI.Helpers;
 namespace XrayUI.Models
 {
     /// <summary>
-    /// Traffic + expiry as reported by a provider's <c>subscription-userinfo</c> response header.
-    /// Kept as one value so the fetch, the model and the edit-rollback path all move the whole set
-    /// instead of enumerating four fields each — the failure mode when they diverge is a figure that
-    /// silently stops persisting.
+    /// Traffic and expiry from a provider's <c>subscription-userinfo</c> response header. One value,
+    /// so nothing that copies it can leave one of the four figures behind.
     /// </summary>
     public readonly record struct SubscriptionUserInfo(long? Up, long? Down, long? Total, DateTimeOffset? Expire);
 
@@ -124,14 +122,10 @@ namespace XrayUI.Models
             : string.Empty;
 
         /// <summary>
-        /// The card's third line. A subscription that refreshes itself shows its cadence instead of
-        /// a "last updated" stamp: with a schedule running and no error, the last success is bounded
-        /// by the interval anyway, so the cadence is the more useful of the two — and it makes the
-        /// scheduled ones scannable down the list without costing a row. An overdue schedule falls
-        /// back to the stamp, which is the one case where the two disagree (app closed for longer
-        /// than the interval); there the honest answer is how old the data actually is.
-        /// Reads the clock, so it is not notification-driven past the three setters that raise it —
-        /// same as <see cref="LastUpdatedText"/>, and fine for a modal that is open briefly.
+        /// The card's third line: the cadence for a subscription on a schedule, whose last attempt is
+        /// at most one interval old, otherwise the "last updated" stamp. An overdue schedule (app
+        /// closed for longer than the interval) falls back to the stamp too. Reads the clock, so it
+        /// only moves when a setter raises it, which is fine for a dialog that is open briefly.
         /// </summary>
         [JsonIgnore]
         public string UpdateStatusText =>
@@ -140,11 +134,9 @@ namespace XrayUI.Models
                 ? AutoRefreshSummaryText
                 : LastUpdatedText;
 
-        // Traffic + expiry parsed from the provider's `subscription-userinfo` response header
-        // (bytes / unix-seconds). Optional — many self-built or converter subscriptions omit it,
-        // in which case the card falls back to showing the URL. Persisted so the figures survive
-        // a restart without a re-fetch. The individual properties exist for the JSON round trip;
-        // code holding the whole set assigns Usage instead.
+        // The figures of Usage as separate properties, for the JSON round trip; code holding the
+        // whole set assigns Usage. Many self-built or converter subscriptions send none of them, and
+        // the card then shows the URL instead.
         public long? Upload
         {
             get => Usage.Up;
@@ -169,11 +161,8 @@ namespace XrayUI.Models
             set => Usage = Usage with { Expire = value };
         }
 
-        /// <summary>
-        /// All four userinfo figures as one value. Assigning writes them together and raises the
-        /// derived notifications once, so the common case — a refresh reporting an unchanged quota —
-        /// costs nothing instead of re-rendering the card four times.
-        /// </summary>
+        /// <summary>All four userinfo figures. Assigning raises the derived notifications once, and
+        /// not at all when nothing changed.</summary>
         [JsonIgnore]
         public SubscriptionUserInfo Usage
         {
@@ -212,9 +201,8 @@ namespace XrayUI.Models
                 ? Loc.Format("Subscription_Expires", expiry.LocalDateTime.ToString("yyyy-MM-dd"))
                 : string.Empty;
 
-        // The card's second line, e.g. "6.21GB / 100GB · Expires 2026-08-01". Composed here rather
-        // than from nested XAML panels because Run.Text is not a dependency property in WinUI, so
-        // the alternative is a StackPanel per fragment with its own visibility binding.
+        // The card's second line, e.g. "6.21GB / 100GB · Expires 2026-08-01". Composed here because
+        // Run.Text is not a dependency property in WinUI, so XAML would need a panel per fragment.
         [JsonIgnore]
         public string TrafficLineText => HasExpiry ? $"{TrafficText} · {ExpiryText}" : TrafficText;
 

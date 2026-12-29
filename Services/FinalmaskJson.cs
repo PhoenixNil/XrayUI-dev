@@ -8,10 +8,8 @@ namespace XrayUI.Services
 {
     internal static class FinalmaskJson
     {
-        // Compact + default escaping — output is embedded in share URLs, where
-        // the conservative default encoder (escapes `<`, `>`, `&`, `+`) is the
-        // right choice. Storage path reuses AppJsonSerializerContext.WriteReadable
-        // (indented + relaxed escaping, appropriate for the local config file).
+        // Compact with the default escaping, the right choice for share URLs. Storage goes through
+        // AppJsonSerializerContext.WriteReadable instead.
         private static readonly JsonSerializerOptions CompactJson = new()
         {
             WriteIndented = false
@@ -47,9 +45,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Opens a stored mask for mutation. Fails for anything that is not an object — a mask
-        /// we cannot understand must be handed back to the caller verbatim rather than silently
-        /// replaced by a fresh one, so every mutating helper starts here.
+        /// Opens a stored mask for mutation. Fails for anything that is not an object: a mask we can't
+        /// understand has to go back to the caller verbatim, not be replaced by a fresh one.
         /// </summary>
         private static bool TryOpenRoot(string finalmask, [NotNullWhen(true)] out JsonObject? root)
         {
@@ -239,11 +236,10 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Inverse of <see cref="AddHysteria2UdpHop"/>: returns the hop port range so a share link
-        /// can re-emit it as "mport". The entry is only removed when it carries this class's own
-        /// shape; a hand-tuned hop has settings no link parameter can express, so it is reported
-        /// *and* left in the returned mask — the caller then emits both, and re-importing does not
-        /// double-apply because <see cref="AddHysteria2UdpHop"/> leaves an existing hop alone.
+        /// Inverse of <see cref="AddHysteria2UdpHop"/>: returns the hop port range so a share link can
+        /// re-emit it as "mport". Only a hop in this class's own shape is removed. A hand-tuned one has
+        /// settings no link parameter can express, so it is reported *and* left in the mask. The caller
+        /// emits both; on re-import the hop already in the mask wins, so it isn't applied twice.
         /// </summary>
         public static (string? ports, string remaining) TakeHysteria2UdpHop(string finalmask)
         {
@@ -255,11 +251,8 @@ namespace XrayUI.Services
                 return (null, finalmask);
             }
 
-            // Remove only what AddHysteria2UdpHop itself writes: ports plus the default interval,
-            // nothing else. Everything else is reported but left in place, so fm= carries it back
-            // byte-exact. In particular a hand-written hop with no interval at all is NOT ours —
-            // dropping it would mean re-importing invents an interval the author never wrote, on
-            // the unverified assumption that omitting it is the same as writing "30".
+            // Ours is exactly ports plus the default interval. A hop without any interval is
+            // hand-written too: removing it would make a re-import invent one.
             bool isCanonical = udpHop.Count == 2
                                && AsText(udpHop["interval"]) == DefaultUdpHopInterval;
             if (!isCanonical)

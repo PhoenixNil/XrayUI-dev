@@ -194,10 +194,8 @@
                                                ViewModel="{x:Bind ViewModel.ControlPanel, Mode=OneTime}" />
                 </Grid>
 
-                <!-- Personalize view — lazily realized in code-behind on first show
-                     (see RealizePersonalizeIfNeeded in MainWindow.xaml.cs). x:Load
-                     can't drive this from a Window-root XAML, so we do the lazy
-                     instantiation manually. -->
+                <!-- Personalize view. Built in code-behind on first show (OnViewModelPropertyChanged): it
+                     is heavy, and x:Load can't drive it from a Window-root XAML. -->
                 <Grid x:Name="PersonalizeHost"
                       Visibility="{x:Bind ViewModel.PersonalizeVisibility, Mode=OneWay}" />
 

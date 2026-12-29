@@ -1,13 +1,11 @@
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// Length of the leading "yyyy/MM/dd HH:mm:ss[.ffffff]" timestamp on a raw
-    /// xray log line, or 0 if the line doesn't start with one. Pure string
-    /// logic (no WinUI types) so it stays source-linkable into the test
-    /// project; the log window uses this to dim the timestamp prefix.
-    /// </summary>
     public static class LogLineParser
     {
+        /// <summary>
+        /// Length of the leading "yyyy/MM/dd HH:mm:ss[.ffffff]" timestamp on a raw xray log line, or 0
+        /// without one. The log window dims that prefix.
+        /// </summary>
         public static int TimestampLength(string line)
         {
             if (line.Length < 19 ||

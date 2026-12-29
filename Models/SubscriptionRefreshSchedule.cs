@@ -4,9 +4,8 @@ using System.Collections.Generic;
 namespace XrayUI.Models
 {
     /// <summary>
-    /// Pure scheduling policy for subscription refreshes. Keeping the supported intervals and
-    /// due-time calculation here gives the WinUI timer, the edit UI and unit tests one source of
-    /// truth without coupling the policy to a dispatcher or wall-clock service.
+    /// The refresh intervals on offer and when a refresh is due. Pure, so the timer, the edit UI and
+    /// the tests share it.
     /// </summary>
     public static class SubscriptionRefreshSchedule
     {
@@ -24,11 +23,8 @@ namespace XrayUI.Models
         public static int GetIntervalAt(int index) =>
             (uint)index < (uint)Intervals.Length ? Intervals[index] : 0;
 
-        /// <summary>
-        /// Expressed through <see cref="GetNextRefreshAt"/> rather than recomputing the boundary,
-        /// so a later policy change (jitter, an exclusive comparison, ...) cannot leave the
-        /// predicate and the displayed time disagreeing.
-        /// </summary>
+        /// <summary>Goes through <see cref="GetNextRefreshAt"/>, so the two can't disagree on the
+        /// boundary.</summary>
         public static bool IsDue(
             int intervalMinutes,
             DateTimeOffset? lastRefreshAttempt,

@@ -22,7 +22,6 @@ namespace XrayUI.Helpers
         private static MicaBackdrop? _micaBackdrop;
         private static DesktopAcrylicBackdrop? _acrylicBackdrop;
 
-        /// <summary>Actual resolved theme (Light or Dark) based on current setting.</summary>
         public static ElementTheme ActualTheme
             => RootElement?.ActualTheme ?? ElementTheme.Default;
 
@@ -45,11 +44,10 @@ namespace XrayUI.Helpers
         }
 
         /// <summary>
-        /// Makes a secondary window follow the app's light/dark theme: seeds the
-        /// initial theme on <paramref name="root"/> and the title bar, then keeps
-        /// both in sync until the window closes (self-unsubscribes on Closed).
-        /// Backdrop is intentionally left to each window and should be assigned
-        /// after this call when it needs to respect the seeded app theme.
+        /// Makes a secondary window follow the app's light/dark theme: seeds <paramref name="root"/>
+        /// and the title bar, then keeps both in sync until the window closes. The backdrop stays the
+        /// window's own and has to be set in code after this call: declared in XAML, it paints in the
+        /// default theme first and then visibly retints.
         /// </summary>
         public static void FollowAppTheme(Window window, FrameworkElement root)
         {

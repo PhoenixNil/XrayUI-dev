@@ -1,9 +1,6 @@
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// xray-core DNS queryStrategy values. Persisted in AppSettings.DnsQueryStrategy
-    /// and written verbatim to the xray dns config.
-    /// </summary>
+    /// <summary>xray's <c>dns.queryStrategy</c> values, persisted and written out as they are.</summary>
     internal static class DnsQueryStrategy
     {
         public const string IPv4 = "UseIPv4";

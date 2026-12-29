@@ -12,7 +12,6 @@ namespace XrayUI.Services
         public const string Info    = "info";
         public const string Warning = "warning";
 
-        /// <summary>Returns the value if recognized, otherwise the default (Warning).</summary>
         public static string Normalize(string? value) =>
             value is Debug or Info or Warning ? value : Warning;
     }

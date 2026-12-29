@@ -10,17 +10,11 @@ namespace XrayUI.Models
     public class AppSettings
     {
         /// <summary>
-        /// Marks the throwaway defaults <see cref="XrayUI.Services.SettingsService.LoadSettingsAsync"/>
-        /// hands back when settings.json cannot be read or parsed. SaveSettingsAsync refuses to
-        /// persist an instance carrying it, because writing these defaults is the data loss.
-        ///
-        /// Provenance has to travel on the instance, not on the service: a caller can hold one of
-        /// these across seconds of awaits (the start sequence spans the wintun preflight and the
-        /// xray launch), and a service-level flag would already have been cleared by any
-        /// successful load in that window — including the one that follows the user repairing the
-        /// file by hand. The stale defaults would then overwrite the repair.
-        ///
-        /// Never serialized, so it cannot survive a round-trip and mislabel good data.
+        /// Marks the defaults <see cref="XrayUI.Services.SettingsService.LoadSettingsAsync"/> hands back
+        /// when settings.json can't be read or parsed. SaveSettingsAsync refuses to write them over the
+        /// file. The mark sits on the instance, not the service: a caller can hold one across seconds
+        /// of awaits, and by then a later load, after the user repaired the file, would have cleared a
+        /// flag there.
         /// </summary>
         [JsonIgnore]
         internal bool IsFailedLoadFallback { get; init; }
@@ -38,7 +32,6 @@ namespace XrayUI.Models
         /// <summary>Domestic region treated as direct in smart routing: "cn" | "ru" | "ir".
         /// Maps to geosite/geoip tokens in <see cref="XrayUI.Services.XrayConfigBuilder"/>.</summary>
         public string RoutingRegion { get; set; } = "cn";
-        /// <summary>Whether TUN mode is enabled.</summary>
         public bool IsTunMode { get; set; }
         public string? LastTunServerHost { get; set; }
         public int TunMtu { get; set; } = XrayConfigConstants.TunMtuDefault;
@@ -74,12 +67,9 @@ namespace XrayUI.Models
         /// <summary>Legacy verbose toggle (true → "info", false → "warning"). SettingsService
         /// migrates this into <see cref="XrayLogLevel"/> on load; not read anywhere else.</summary>
         public bool VerboseXrayLog { get; set; }
-        /// <summary>"debug" | "info" | "warning". Populated from the legacy
-        /// <see cref="VerboseXrayLog"/> bool by SettingsService.LoadSettingsAsync if unset, so
-        /// other readers can treat null as "not yet migrated" rather than re-deriving the
-        /// fallback themselves. See <see cref="XrayUI.Services.XrayLogLevel"/>. Independent of
-        /// the access log, which always prints one [inbound -> outbound] verdict line per
-        /// connection.</summary>
+        /// <summary>"debug" | "info" | "warning". Null reads as the default, see
+        /// <see cref="XrayUI.Services.XrayLogLevel"/>. For a file that predates it,
+        /// SettingsService.LoadSettingsAsync fills it from <see cref="VerboseXrayLog"/>.</summary>
         public string? XrayLogLevel { get; set; }
         /// <summary>Enable Xray's per-query DNS resolution log (log.dnsLog).</summary>
         public bool DnsLog { get; set; }
@@ -101,12 +91,9 @@ namespace XrayUI.Models
         public bool ShowLatencyInDetails { get; set; } = true;
         public bool ShowAiUnlockInDetails { get; set; } = true;
         public bool ShowGroupInDetails { get; set; } = true;
-        /// <summary>Expand the server-list filter bar when the app starts.</summary>
         public bool OpenServerFilterPanelOnStartup { get; set; }
 
         // ── Global hotkeys ────────────────────────────────────────────────────
-        // No separate enabled flag — a hotkey is active whenever a combo is assigned, matching
-        // PowerToys' shortcut behavior. Assign via the recorder button, clear via its right-click menu.
         /// <summary>"mods:vk" — Win32 RegisterHotKey MOD_* flags and virtual-key code, or null if never set.</summary>
         public string? HotkeyToggleCombo { get; set; }
         /// <summary>"mods:vk", or null if never set.</summary>
@@ -115,7 +102,7 @@ namespace XrayUI.Models
         public string? HotkeyRoutingCombo { get; set; }
 
         // ── DNS ───────────────────────────────────────────────────────────────
-        /// <summary>Direct DNS for domestic domains (geosite:cn). null = choose the default based on TUN mode.</summary>
+        /// <summary>Resolver for the region's domestic domains. null = that region's default.</summary>
         public string? DirectDnsServer { get; set; }
         /// <summary>Proxy DNS for foreign domains, resolved through the proxy outbound. null = use the default 8.8.8.8.</summary>
         public string? ProxyDnsServer { get; set; }
@@ -130,21 +117,16 @@ namespace XrayUI.Models
         public List<CustomRoutingRule>? CustomRules { get; set; }
 
         /// <summary>
-        /// Advanced routing JSON: a complete xray routing object ({ domainStrategy, balancers?, rules }).
-        /// When non-null, replaces the default routing template; required TUN rules are still
-        /// inserted at the start of rules, and CustomRules are still appended to the end.
-        /// Only active when RoutingMode == "smart".
+        /// A complete xray routing object ({ domainStrategy, balancers?, rules }) that replaces the
+        /// default template in smart mode. TUN's required rules and <see cref="CustomRules"/> go ahead
+        /// of its own, except that in TUN mode its process rules precede custom domain and IP rules.
         /// </summary>
         public JsonObject? AdvancedRouting { get; set; }
 
         /// <summary>
-        /// A detached copy, for callers that need to override a value without touching
-        /// SettingsService's cached instance (config preview, profile templates).
-        ///
-        /// Round-trips through the source-generated context because AOT rules out reflection and
-        /// a hand-written member-wise copy would silently miss every field added later. Note
-        /// <see cref="IsFailedLoadFallback"/> is [JsonIgnore] and deliberately does not survive:
-        /// a clone is a fresh value the caller built, not the failed load it came from.
+        /// A detached copy, for overriding values without touching SettingsService's cached instance.
+        /// Goes through the source-generated JSON, so a field added later can't be missed;
+        /// <see cref="IsFailedLoadFallback"/> is deliberately not carried over.
         /// </summary>
         public AppSettings Clone() =>
             JsonSerializer.Deserialize(
@@ -154,11 +136,10 @@ namespace XrayUI.Models
 
         // ── Config profiles ─────────────────────────────────────
         /// <summary>
-        /// When set, the next start in the matching mode uses the hand-written config profile
-        /// from <c>%LocalAppData%\XrayUI\profiles\</c> instead of the generated config. The
-        /// profile owns every section except outbounds, which are always injected from the
-        /// selected node. Which of the two slots applies is decided by TUN mode, not by the
-        /// profile's contents, so elevation and route cleanup stay driven by the mode toggle.
+        /// When set, the next start in that mode uses the hand-written profile from
+        /// <c>%LocalAppData%\XrayUI\profiles\</c> instead of the generated config. The profile owns
+        /// every section except outbounds, which come from the selected node. The TUN toggle picks the
+        /// slot, not the profile's contents, so elevation and route cleanup stay driven by it.
         /// </summary>
         public bool UseTunConfigProfile { get; set; }
 

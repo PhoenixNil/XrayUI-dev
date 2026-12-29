@@ -9,19 +9,13 @@ using XrayUI.Models;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// Reads and writes the two hand-written config profiles under
-    /// <c>%LocalAppData%\XrayUI\profiles\</c>. Two fixed slots, two fixed file names — the
-    /// user can drop their own config straight into the folder to replace one.
-    ///
-    /// The store deliberately does no validation: it is the transport, and
-    /// <see cref="ConfigProfileJson.Validate"/> is the gate. The editor validates before
-    /// writing, and XrayConfigBuilder validates again on the way in, which is what catches a
-    /// file hand-edited outside the app.
+    /// Reads and writes the two hand-written config profiles, fixed files under
+    /// <c>%LocalAppData%\XrayUI\profiles\</c> that users can also drop in themselves. Does no
+    /// validation: the editor runs <see cref="ConfigProfileJson.Validate"/> before writing, and
+    /// XrayConfigBuilder again on the way in, which catches a file edited outside the app.
     /// </summary>
     public sealed class ConfigProfileStore
     {
-        /// <summary>Every slot's live path, so the bundling helpers below iterate the files
-        /// themselves rather than a slot flag they have to decode back into a path.</summary>
         private static readonly string[] LiveProfilePaths =
             [AppPaths.ProxyProfilePath, AppPaths.TunProfilePath];
 
@@ -48,9 +42,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// The profile that governs the next start, or null to use the generated config. The
-        /// slot is chosen by TUN mode rather than by what the files contain, so a start that
-        /// already elevated for TUN cannot end up running the system-proxy profile.
+        /// The profile for the next start, or null to use the generated config. TUN mode picks the
+        /// slot, not what the files contain, so a start elevated for TUN can't run the system-proxy
+        /// profile.
         /// </summary>
         public async Task<string?> LoadActiveAsync(AppSettings settings, bool tunMode)
         {
@@ -68,10 +62,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Mirrors the saved profiles into <paramref name="destDir"/> for a distribution bundle,
-        /// and deletes any stale copy of a slot the user no longer has — an export has to
-        /// describe the current state, not accumulate what it described last time.
-        /// Returns how many profiles the bundle ended up carrying.
+        /// Mirrors the saved profiles into <paramref name="destDir"/>, deleting the copy of any slot
+        /// the user no longer has, so an export describes the current state. Returns how many it holds.
         /// </summary>
         public static async Task<int> CopyToAsync(string destDir)
         {
@@ -96,12 +88,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Copies profiles out of a preset folder into the live one.
-        ///
-        /// Never deletes: the two enable switches live in settings.json and deliberately do not
-        /// travel with a preset, so a slot the recipient already turned on has to keep the file
-        /// it points at. Clearing it here would leave the switch on with nothing behind it, which
-        /// is the one state <see cref="LoadActiveAsync"/> refuses to start.
+        /// Copies profiles out of a preset folder into the live one. Never deletes: the enable switches
+        /// don't travel with a preset, and a slot switched on with no file behind it is the one state
+        /// <see cref="LoadActiveAsync"/> refuses to start.
         /// </summary>
         /// <param name="overwrite">False fills only the slots with no file yet (first-launch
         /// import); true replaces them (explicit restore).</param>
@@ -125,7 +114,6 @@ namespace XrayUI.Services
             return copied;
         }
 
-        /// <summary>True when a preset folder carries at least one profile.</summary>
         public static bool HasProfilesIn(string sourceDir) =>
             Directory.Exists(sourceDir)
             && LiveProfilePaths.Any(live => File.Exists(InDir(sourceDir, live)));

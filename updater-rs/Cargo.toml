@@ -25,7 +25,7 @@ windows-sys = { version = "0.61.2", features = [
 [build-dependencies]
 # Embeds a Win32 application manifest declaring requestedExecutionLevel=asInvoker.
 # Without it, an *.exe with "update" in its name trips Windows' installer-detection
-# heuristic and pops UAC on every launch — see XrayUI.Updater/app.manifest.
+# heuristic and pops UAC on every launch.
 embed-manifest = "1.5.0"
 # Compiles the version resource (ProductName/ProductVersion, required for code
 # signing) with the Windows SDK's rc.exe. Default features only add Cargo.toml

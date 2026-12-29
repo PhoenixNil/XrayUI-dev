@@ -6,14 +6,10 @@ using System.Threading.Tasks;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// Resolves as soon as a freshly launched xray core reports readiness, replacing the old
-    /// fixed startup delays. The primary signal is the "[Warning] core: Xray x.y.z started"
-    /// log line, which xray prints only after every inbound (mixed socks/http, TUN device,
-    /// the speed-test core's N test ports) has come up. The line goes through xray's logger
-    /// at Warning level, so the config loglevel must be debug/info/warning for it to appear —
-    /// XrayConfigBuilder guarantees that (see DefaultLogLevel). Verified against the bundled
-    /// Xray 26.6.1; if a future core rewords the line, WaitAsync's cap degrades gracefully
-    /// to the previous fixed-delay behavior instead of breaking.
+    /// Resolves as soon as a freshly launched core reports readiness: its
+    /// "[Warning] core: Xray x.y.z started" line, printed only once every inbound is up. The line
+    /// needs loglevel debug, info or warning, which is all <see cref="XrayLogLevel"/> offers. If a
+    /// future core rewords it, WaitAsync's cap still ends the wait.
     /// </summary>
     internal sealed class XrayReadySignal
     {

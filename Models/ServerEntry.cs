@@ -28,23 +28,20 @@ namespace XrayUI.Models
         [ObservableProperty]
         public partial string Encryption { get; set; } = string.Empty;
 
-        // Runtime-only flag (which server xray is currently proxying through).
-        // Never persisted — otherwise an export captures it and a later import
-        // would resurrect the badge on a stale server.
+        // Runtime only: the server xray is proxying through. Persisted, an exported copy would bring
+        // the badge back on a stale server.
         [JsonIgnore]
         [ObservableProperty]
         public partial bool IsActive { get; set; }
 
-        // Runtime-only latency probe result in milliseconds; null = not yet measured.
-        // Never persisted — a probe is meaningless across sessions and would bloat exports.
+        // Runtime only: latency in ms, negative for a failed probe, null when not measured.
         [JsonIgnore]
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(LatencyText))]
         [NotifyPropertyChangedFor(nameof(HasLatency))]
         public partial int? LatencyMs { get; set; }
 
-        // Runtime-only: a single-node test from this row's context menu is in flight (drives the
-        // row's spinner; see ServerListViewModel.TestServerLatency).
+        // Runtime only: a single-node test from this row's menu is running (drives its spinner).
         [JsonIgnore]
         [ObservableProperty]
         public partial bool IsTestingLatency { get; set; }
@@ -97,22 +94,20 @@ namespace XrayUI.Models
         public partial bool AllowInsecure { get; set; }
 
         /// <summary>
-        /// Verify the server certificate against the Windows certificate store instead of the
-        /// CA list bundled in the core (tlsSettings.useSystemCA). Off by default, matching the
-        /// core; only a node signed by a private CA installed on this machine needs it. Applies
-        /// wherever a tlsSettings block is emitted, so not to REALITY. No share-link convention
-        /// carries it, so it is set by hand in the edit dialog.
+        /// Verify the server certificate against the Windows certificate store instead of the core's
+        /// bundled CA list (tlsSettings.useSystemCA, so not for REALITY). Only a node signed by a
+        /// private CA installed on this machine needs it. No share link carries it, so it is set by
+        /// hand in the edit dialog.
         /// </summary>
         [ObservableProperty]
         public partial bool UseSystemCa { get; set; }
 
         /// <summary>
-        /// Server certificate fingerprint (SHA-256 hex) to pin instead of validating the chain.
-        /// Maps to tlsSettings.pinnedPeerCertSha256, so it applies to every TLS outbound — but
-        /// not to REALITY, which authenticates by public key and has no tlsSettings.
-        /// Carried in hysteria2 share links as "pinSHA256" and in anytls links as "hpkp" (the key
-        /// mihomo reads); other protocols have no share-link convention for a pin here, so their
-        /// entries get one from a Clash config's `fingerprint` or by hand in the edit dialog.
+        /// Server certificate fingerprint (SHA-256 hex) to pin instead of validating the chain
+        /// (tlsSettings.pinnedPeerCertSha256). Applies to every TLS outbound but not to REALITY, which
+        /// authenticates by public key and has no tlsSettings. Share links carry it for hysteria2
+        /// ("pinSHA256") and anytls ("hpkp", the key mihomo reads); other protocols get it from a
+        /// Clash config's `fingerprint` or by hand in the edit dialog.
         /// </summary>
         [ObservableProperty]
         public partial string PinnedPeerCertSha256 { get; set; } = string.Empty;
@@ -122,9 +117,9 @@ namespace XrayUI.Models
         public partial string EchConfigList { get; set; } = string.Empty;
 
         /// <summary>
-        /// ECH force query mode: "half", "full", or empty/none. The core removed the option
-        /// (ECH is forced whenever a config list is set), so this is no longer written into the
-        /// config or editable; it survives only so imported share links round-trip unchanged.
+        /// ECH force query mode: "half", "full" or empty. The core dropped the option (ECH is forced
+        /// whenever a config list is set), so it is neither written into the config nor editable, and
+        /// only kept so imported share links round-trip unchanged.
         /// </summary>
         [ObservableProperty]
         public partial string EchForceQuery { get; set; } = string.Empty;
@@ -175,7 +170,8 @@ namespace XrayUI.Models
         [ObservableProperty]
         public partial string WgLocalAddress { get; set; } = string.Empty;
 
-        /// <summary>Optional WireGuard reserved bytes as "a,b,c". Maps to xray settings.reserved when it yields 3 ints.</summary>
+        /// <summary>Optional WireGuard reserved bytes, as "a,b,c" or base64. Maps to xray
+        /// settings.reserved when it yields exactly three values.</summary>
         [ObservableProperty]
         public partial string WgReserved { get; set; } = string.Empty;
 
@@ -193,7 +189,6 @@ namespace XrayUI.Models
         [JsonIgnore]
         public string DisplayProtocol => GetDisplayProtocol(Protocol);
 
-        /// <summary>Maps a protocol code (as stored on <see cref="Protocol"/>) to its display name.</summary>
         public static string GetDisplayProtocol(string? protocol) => protocol?.ToLowerInvariant() switch
         {
             "ss" => "Shadowsocks",
@@ -223,10 +218,6 @@ namespace XrayUI.Models
         public bool MatchesNameSearch(string? query) =>
             string.IsNullOrEmpty(query) || Name?.Contains(query, System.StringComparison.OrdinalIgnoreCase) == true;
 
-        /// <summary>
-        /// Latency formatted for display: "30 ms" for a measurement, a timeout label for a
-        /// failed probe (negative sentinel such as -1), empty when not measured.
-        /// </summary>
         [JsonIgnore]
         public string LatencyText => LatencyMs switch
         {
@@ -235,20 +226,15 @@ namespace XrayUI.Models
             int ms => Loc.Format("ServerDetail_LatencyMs", ms),
         };
 
-        /// <summary>Whether a measured latency is available to show in the list row.</summary>
         [JsonIgnore]
         public bool HasLatency => LatencyMs.HasValue;
 
         public void RefreshProtocolColor() => OnPropertyChanged(nameof(Protocol));
 
         /// <summary>
-        /// Copies every persisted connection-config field (including display name) from
-        /// <paramref name="source"/>, leaving identity and runtime state (Id, SubscriptionId,
-        /// IsFavorite, IsActive, LatencyMs) untouched. Used when a subscription refresh keeps
-        /// the live instance of the connected node: identity-key fields are equal by
-        /// construction, but fields outside the key (fingerprint, ECH, finalmask, WireGuard
-        /// keys, ...) may have changed and must not be silently dropped.
-        /// When adding a new persisted config property, add it here as well.
+        /// Copies every persisted config field, display name included, from <paramref name="source"/>.
+        /// Identity and runtime state (Id, SubscriptionId, IsFavorite, IsActive, LatencyMs) stay. A
+        /// new persisted config property has to be added here too.
         /// </summary>
         public void CopyConfigFrom(ServerEntry source)
         {

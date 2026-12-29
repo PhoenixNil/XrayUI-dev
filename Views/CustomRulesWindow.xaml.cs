@@ -24,25 +24,18 @@ namespace XrayUI.Views
             AppWindow.Title = L.CustomRules_Title;
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icons", "output.ico"));
             ThemeHelper.FollowAppTheme(this, WindowRoot);
-            // Set the backdrop in code, AFTER FollowAppTheme has applied the correct theme.
-            // Declaring it in XAML paints Mica in the default theme first, then visibly retints
-            // when the theme switches — the unwanted transition flash. Mirrors LogWindow.
             SystemBackdrop = new MicaBackdrop();
 
             ToolTipService.SetToolTip(OpenAdvancedEditorButton, L.CustomRules_AdvancedEditorTooltip);
 
             this.ShowAsOwnedModal(owner);
 
-            // Let the VM route its error dialogs to this window's XamlRoot instead of
-            // falling back to MainWindow's — otherwise they render behind.
             ViewModel.GetXamlRoot = () => Content?.XamlRoot;
 
-            // VM events
             ViewModel.ShowAddOrEditDialogRequested += OnShowAddOrEditDialogRequested;
             ViewModel.CloseRequested               += OnCloseRequested;
             ViewModel.AdvancedEditorOpened         += OnAdvancedEditorOpened;
 
-            // Initial load — fire-and-forget; LoadAsync populates Rules + IsEffectiveNow.
             _ = ViewModel.LoadAsync();
 
             this.Closed    += OnClosed;
@@ -66,10 +59,8 @@ namespace XrayUI.Views
         }
 
         /// <summary>
-        /// After the advanced editor opens settings.json, reload once when the window
-        /// returns to the foreground. The flag is single-use — only set on successful
-        /// editor launch and cleared after the reload — so alt-tab activations that
-        /// aren't preceded by an editor open are no-ops.
+        /// Re-reads settings.json when the window comes back after the advanced editor was opened.
+        /// Once per editor launch, so ordinary alt-tabbing does nothing.
         /// </summary>
         private async void OnWindowActivated(object sender, WindowActivatedEventArgs args)
         {

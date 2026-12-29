@@ -22,15 +22,11 @@ namespace XrayUI
         private readonly Border _miniDragRegion;
         private readonly Button _miniExpandButton;
         private readonly WindowMessageMonitor _windowMessageMonitor;
-        // We own the tray icon directly (rather than WindowManager.IsVisibleInTray) so the
-        // tooltip can track connection state; see ConfigureTray.
         private TrayIcon? _trayIcon;
-        // Connection-state icon variants (idle = blue, running = green). Both the tray icon
-        // and the taskbar/window icon swap between them; see ApplyConnectionIcon.
+        // Idle = blue, running = green. Used by both the tray icon and the window icon.
         private string? _idleIconPath;
         private string? _runningIconPath;
-        // Last running-state we pushed to the icon, so we only issue a Shell_NotifyIcon icon
-        // modify on an actual transition (see OnViewModelPropertyChanged for why that matters).
+        // The state the icon last showed; see OnViewModelPropertyChanged.
         private bool _trayShowsRunning;
         private bool _isSessionEnding;
         private bool _allowClose;
@@ -42,8 +38,7 @@ namespace XrayUI
         private bool _personalizeRealized;
         private readonly LaunchKind _launchKind;
         private bool StartMinimized => _launchKind == LaunchKind.Boot;
-        // Set when we parked the window off-screen at startup; cleared after
-        // we re-center it on the first user-initiated show (tray click).
+        // App parks a --startup-minimized window off-screen, so the first open has to center it.
         private bool _needsCenterOnFirstShow;
         // Opened by a left click on the tray icon; created on first use and kept.
         private Views.TrayPanelWindow? _trayPanel;
@@ -65,11 +60,9 @@ namespace XrayUI
         private const int FullModeMinHeight = 260;
         private const int MiniWindowWidth = 330;
         private const int MiniWindowHeight = 136;
-        // Unique id for our own tray icon, independent of WinUIEx's WindowManager tray.
-        // Must be a positive 16-bit value: the Shell_NotifyIcon v4 callback reports the icon id
-        // in HIWORD(lParam) (a signed short), so a wider id is truncated on the way back and
-        // every click would fail the id match in TrayIcon.ProcessTrayIconEvents (icon still
-        // shows, but left/right clicks do nothing).
+        // Must be a positive 16-bit value: the Shell_NotifyIcon v4 callback reports the id in
+        // HIWORD(lParam), a signed short. A wider one comes back truncated and fails WinUIEx's id
+        // match: the icon shows, but clicks do nothing.
         private const uint TrayIconId = 0x5852;
 
         public MainViewModel ViewModel { get; }
@@ -104,11 +97,8 @@ namespace XrayUI
             ToolTipService.SetToolTip(MiniExpandButton,  L.MainWindow_ExpandFull);
             ToolTipService.SetToolTip(MinicloseButton,   L.MainWindow_Close);
 
-            // Initial size and per-mode min-size constraints are established by
-            // ApplyWindowMode(isMini: false) below. Get attaches WinUIEx window
-            // management to this window for its side effects (min-size clamping,
-            // placement); we don't keep the reference — the tray icon is owned
-            // directly via _trayIcon so we can drive its tooltip from connection state.
+            // For its side effects: this attaches WinUIEx window management (min-size clamping,
+            // placement). ApplyWindowMode below sets the sizes.
             WindowManager.Get(this);
             _windowMessageMonitor = new WindowMessageMonitor(this);
             _windowMessageMonitor.WindowMessageReceived += OnWindowMessageReceived;
@@ -120,9 +110,6 @@ namespace XrayUI
             ThemeHelper.ApplyBackdrop("Mica");
             _rootElement.ActualThemeChanged += OnRootElementActualThemeChanged;
 
-            // PersonalizeControl is heavy (5x ColorPicker, Expander, etc.). We
-            // realize it lazily into PersonalizeHost on first show — saves the
-            // entire subtree from cold-start construction. See OnViewModelPropertyChanged.
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
 
             _miniDragRegion = (Border)_rootElement.FindName("MiniDragRegion");
@@ -154,10 +141,9 @@ namespace XrayUI
             Activated -= OnFirstActivated;
             _initialized = true;
 
-            // For --startup-minimized we only hide the window here so the XamlRoot
-            // stays alive for any dialogs raised during InitializeAsync (e.g.
-            // auto-connect errors). The full tray transition schedules idle cleanup
-            // after init so startup work is not interrupted by resource reclamation.
+            // Only hidden here, so the XamlRoot stays alive for dialogs raised during InitializeAsync
+            // (auto-connect errors). The full tray transition follows once init is done, which keeps
+            // its resource cleanup out of startup.
             if (StartMinimized)
             {
                 AppWindow.IsShownInSwitchers = false;
@@ -226,11 +212,9 @@ namespace XrayUI
             };
         }
 
-        // Own the tray icon directly instead of WindowManager.IsVisibleInTray: WinUIEx ties that
-        // built-in tooltip to the static window Title and never exposes it, so we create our own
-        // TrayIcon and push the tooltip via Tooltip (NIM_MODIFY) — that updates szTip only,
-        // leaving the taskbar/window icon untouched. Returns null if creation fails so the window
-        // is never stranded in a tray that isn't there (HideToTray checks for it).
+        // Our own TrayIcon rather than WindowManager.IsVisibleInTray: WinUIEx ties that tooltip to
+        // the static window Title and never exposes it, and ours has to follow the connection state.
+        // Null if creation fails, so HideToTray never strands the window in a tray that isn't there.
         private TrayIcon? TryCreateTrayIcon(string iconPath)
         {
             TrayIcon? trayIcon = null;
@@ -251,9 +235,6 @@ namespace XrayUI
             }
         }
 
-        // Swap both the tray icon and the taskbar/window icon to reflect connection state.
-        // Called on the UI thread from the TrayTooltip PropertyChanged handler. SetIcon updates
-        // the existing tray icon in place (NIM_MODIFY) — no dispose/recreate needed.
         private void ApplyConnectionIcon(bool running)
         {
             var path = running ? _runningIconPath : _idleIconPath;
@@ -296,14 +277,12 @@ namespace XrayUI
 
         private void OnTrayLeftDoubleClick(TrayIcon sender, TrayIconEventArgs args) => CloseTrayPanelAndRestore();
 
-        // The panel takes activation on the first click, which can leave Windows unable to see the
-        // second as part of a double-click: it may arrive as a plain click, or only as the click
-        // that light-dismisses the panel. So a double-click is recognised here instead — a second
-        // click on the icon within the double-click time of the one that opened the panel. The
-        // opening click's record is left to expire rather than cleared on use, so every report of
-        // the second click restores the window: the light dismiss comes first, when the press has
-        // just handed the foreground to the taskbar, and can only show it; the shell's own report
-        // of the click follows with the right to bring it to the front (see RestoreFromTray).
+        // The panel takes activation on the first click, so Windows may report the second one as a
+        // plain click, or only as the click that light-dismisses the panel. A double-click is
+        // therefore recognised here: a second click on the icon within the double-click time of the
+        // one that opened the panel. That record is left to expire, not cleared on use, so every
+        // report of the second click restores the window: the light dismiss comes first but can only
+        // show it, the shell's own report follows with the right to bring it to the front.
         private bool IsSecondTrayClick()
         {
             if (Environment.TickCount64 - _trayClickAt > GetDoubleClickTime()) return false;
@@ -372,9 +351,8 @@ namespace XrayUI
             AppWindow.IsShownInSwitchers = false;
             AppWindow.Hide();
 
-            // Collapse the root content so the compositor drops cached materials
-            // for the visual tree while we're in the tray. Object graph stays
-            // intact; restoring is one synchronous frame.
+            // Lets the compositor drop the tree's cached materials while in the tray. The object graph
+            // stays intact, so restoring is one synchronous frame.
             _rootElement.Visibility = Visibility.Collapsed;
 
             ScheduleUiResourceRelease();
@@ -444,9 +422,8 @@ namespace XrayUI
         private void OnGlobalHotkeysChanged(object? sender, EventArgs e) => RegisterGlobalHotkeys();
 
         /// <summary>
-        /// Re-register after an elevation/process handoff. The outgoing process can still own
-        /// the configured combinations when this window performs its normal startup registration;
-        /// once App confirms that process has exited, retry on this window's UI thread.
+        /// Retries the registration once App has confirmed that the outgoing process exited: until
+        /// then that process can still own the same combinations.
         /// </summary>
         internal void RegisterGlobalHotkeysAfterProcessTakeover()
         {
@@ -460,9 +437,7 @@ namespace XrayUI
                 Debug.WriteLine("[Hotkey] Failed to enqueue post-takeover hotkey registration.");
         }
 
-        // Idempotent: unregisters each id before re-registering whichever have a
-        // combo assigned (no separate enabled flag — presence of a combo means active). Safe to
-        // call at startup and any time the Personalize page commits a hotkey change.
+        // Idempotent: unregisters each id, then registers whichever have a combo assigned.
         private void RegisterGlobalHotkeys()
         {
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -471,11 +446,8 @@ namespace XrayUI
             {
                 HotkeyInterop.UnregisterHotKey(hWnd, id);
 
-                // On failure, the combo is left in the store as-is (not cleared) — a conflict may
-                // be temporary (another app releases it, or the system state changes), and the
-                // next call to this method retries with the same combo. Nothing else reads a
-                // "successfully registered" flag: the UI only reflects whether a combo is assigned,
-                // and WM_HOTKEY simply never arrives for an id Windows didn't actually register.
+                // A combo that fails to register stays in the store: the conflict may be temporary,
+                // and the next call retries it.
                 var (mods, vk) = GlobalHotkeyStore.GetCombo(id);
                 if (vk != 0)
                     RegisterHotkeyOrLog(hWnd, id, mods, vk);
@@ -557,11 +529,8 @@ namespace XrayUI
 
             var incoming = isMini ? MiniModePanel : FullModePanel;
 
-            // Snap to the new mode immediately so the click feels as instant as it
-            // did before — no blocking fade-out. The only animation is a quick
-            // entrance on the new content: stage it hidden so it doesn't flash when
-            // its bound Visibility flips, switch modes + resize the HWND, then let
-            // the new panel scale/fade in as a non-blocking flourish.
+            // No fade-out, so the click feels instant. The incoming panel is staged hidden first, or
+            // it would flash at full opacity when its bound Visibility flips.
             WindowModeTransition.PrepareHidden(incoming);
             ViewModel.IsMiniMode = isMini;
             ApplyWindowMode(isMini);
@@ -694,9 +663,8 @@ namespace XrayUI
             if (ViewModel.PersonalizeVisibility != Visibility.Visible) return;
 
             _personalizeRealized = true;
-            // Set ViewModel before adding to the visual tree so that, when the
-            // host fires Loading, the UserControl's x:Bind initializers see a
-            // non-null ViewModel and bind correctly the first time.
+            // ViewModel is set before the control joins the tree: its x:Bind initializers run on
+            // Loading and need it non-null.
             PersonalizeHost.Children.Add(new Views.PersonalizeControl
             {
                 ViewModel = ViewModel.Personalize,
@@ -844,8 +812,7 @@ namespace XrayUI
         {
             try
             {
-                // Runs after hiding, at low queue priority. Let the GC decide whether collection
-                // is worthwhile.
+                // Optimized: the GC decides whether a collection is worthwhile.
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
 
                 using var process = Process.GetCurrentProcess();

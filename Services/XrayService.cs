@@ -12,8 +12,6 @@ namespace XrayUI.Services
 {
     public partial class XrayService
     {
-        // Public so helper cores (e.g. RealLatencyProbeService's throwaway speed-test core) can
-        // launch the same engine without duplicating the path.
         public static readonly string ExePath = Path.Combine(
             AppContext.BaseDirectory, "Assets", "engine", "xray.exe");
 
@@ -24,9 +22,7 @@ namespace XrayUI.Services
 
         private const int LogBufferMax = 500;
 
-        // Upper bound on waiting for the readiness line of a freshly launched core (see
-        // XrayReadySignal). Normally Ready lands in tens of ms; this cap only bites when
-        // the core stays silent, where it reproduces the old fixed-delay behavior.
+        // Cap on waiting for the readiness line (see XrayReadySignal); normally tens of ms.
         private static readonly TimeSpan StartupReadyCap = TimeSpan.FromSeconds(3);
 
         private Process? _process;
@@ -56,11 +52,9 @@ namespace XrayUI.Services
         public event EventHandler<bool>? RunningChanged;
 
         /// <summary>
-        /// The core process ended without being asked to. Never raised by the stop and shutdown
-        /// paths, which is what sets it apart from RunningChanged(false): the tray exit stops the
-        /// core on a background thread while the UI is still live, and must not read as a crash.
-        /// It does fire for a core that dies while starting, so a subscriber has to check whether
-        /// a session was up. Raised on a thread-pool thread.
+        /// The core process ended without being asked to. Never raised by the stop and shutdown paths,
+        /// unlike RunningChanged(false). It does fire for a core that dies while starting, so a
+        /// subscriber has to check whether a session was up. Raised on a thread-pool thread.
         /// </summary>
         public event EventHandler? CoreExited;
 
@@ -186,10 +180,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// The message for a core that exited during startup: its log, with a localized
-        /// explanation in front when the error names a cause <see cref="CoreStartupDiagnosis"/>
-        /// knows (the hint says what to change, the log still says where the core found it),
-        /// or the bare exit code when it printed nothing.
+        /// The message for a core that exited during startup: its log, after a localized hint when
+        /// <see cref="CoreStartupDiagnosis"/> knows the cause, or the bare exit code when it printed
+        /// nothing.
         /// </summary>
         /// <param name="diagnosis">What was recognized, for callers that act on it.</param>
         internal static string DescribeStartFailure(
@@ -218,9 +211,6 @@ namespace XrayUI.Services
         {
             if (IsRunning)
             {
-                // Restart path (e.g. ReapplyRoutingAsync): skip the DNS flush — the new xray
-                // session is about to repopulate the resolver cache anyway, and flushing
-                // adds avoidable latency to every routing/DNS/proxy-mode toggle.
                 await StopCoreAsync();
             }
 
@@ -269,15 +259,13 @@ namespace XrayUI.Services
                 AppendLog(Loc.Format("XrayLog_Started", ExePath));
                 AppendLog(Loc.Format("XrayLog_Config", ConfigPath));
 
-                // Ready typically lands well under 100ms; Exited surfaces bad configs / port
-                // clashes / TUN elevation failures immediately instead of after a fixed wait.
-                // TimedOut with the process still alive counts as success, same as before.
+                // Exited surfaces bad configs, port clashes and TUN elevation failures at once.
+                // TimedOut with the process still alive counts as success.
                 var readyStopwatch = Stopwatch.StartNew();
                 var outcome = await readySignal.WaitAsync(StartupReadyCap);
                 readyStopwatch.Stop();
 
-                // Diagnostic for "occasionally slow start": logs how long the readiness wait
-                // actually took and how it resolved.
+                // For diagnosing an occasionally slow start.
                 var readyLabel = outcome switch
                 {
                     XrayReadySignal.Outcome.Ready => "Ready",
@@ -288,12 +276,9 @@ namespace XrayUI.Services
 
                 if (outcome == XrayReadySignal.Outcome.Exited || _process.HasExited)
                 {
-                    // Exited can fire before the redirected streams have delivered their last
-                    // lines, and the core's "Failed to start" reason is the last line it prints.
-                    // Measured on 26.11.9 with every core busy: 1 run in 400 read the log without
-                    // it at Exited, none after WaitForExitAsync, which also waits for both
-                    // streams to reach EOF. Bounded, so a handle held open elsewhere cannot hang
-                    // the start; on timeout the log is read as it stands.
+                    // Exited can fire before the redirected streams deliver their last lines, and the
+                    // "Failed to start" reason is the very last one (1 run in 400 missed it under
+                    // load). Bounded, so a handle held open elsewhere cannot hang the start.
                     await DrainOutputAsync(_process);
                     var startupLog = StopStartupLogCaptureAndRead();
                     LastError = DescribeStartFailure(startupLog, _process.ExitCode, out _);
@@ -322,9 +307,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Kills the xray process and tears down state, without flushing the OS DNS cache.
-        /// Used by StartAsync on the restart path so reapply doesn't pay DNS flush latency
-        /// on every routing/DNS/proxy-mode toggle. No-op if not running.
+        /// Stops the core without flushing the OS DNS cache: on the restart path, which every routing or
+        /// DNS change takes, the next session refills it anyway.
         /// </summary>
         private async Task StopCoreAsync()
         {
@@ -361,10 +345,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Best-effort DNS resolver cache flush to clear any cached fake IPs (198.18.0.0/15) that
-        /// might linger in the Windows resolver cache after a FakeDNS-enabled run. Harmless
-        /// when FakeDNS was not used. Runs unconditionally on every stop to keep XrayService
-        /// stateless w.r.t. last-run config.
+        /// Clears fake IPs (198.18.0.0/15) a FakeDNS run may have left in the Windows resolver cache.
+        /// Harmless otherwise, so every stop does it without tracking the last config.
         /// </summary>
         private void FlushSystemDnsCache()
         {

@@ -508,9 +508,8 @@
                            FontSize="15"
                            FontWeight="SemiBold" />
 
-                <!-- One multi-row card, the Protocol Colors pattern, so the page doesn't grow a card
-                     per setting. Auto-connect is a single row with one checkbox per launch kind:
-                     the two flags stay independent without two separate "auto-connect" entries. -->
+                <!-- One multi-row card, so the page doesn't grow a card per setting. Auto-connect is one
+                     row with a checkbox per launch kind. -->
                 <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
@@ -624,15 +623,14 @@
                            FontSize="15"
                            FontWeight="SemiBold" />
 
-                <!-- Spacing="2", not the section-level 10: these two cards are one grouped
-                     settings block (PowerToys-style), so they should sit near-flush. -->
+                <!-- Near-flush, not the section-level 10: these two cards are one settings block. -->
                 <StackPanel Spacing="4">
                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             >
-                        <!-- Right padding 6, not 16: ToggleSwitch's template reserves a fixed 12px
-                             trailing spacer, so 6+12 lines the pill up with the Expander chevrons (~18px). -->
+                        <!-- Right padding 6 for the ToggleSwitch's trailing spacer, as in the startup
+                             card. -->
                         <Grid Padding="16,13,6,13"
                               ColumnSpacing="12">
                             <Grid.ColumnDefinitions>

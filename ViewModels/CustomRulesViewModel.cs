@@ -29,24 +29,17 @@ namespace XrayUI.ViewModels
         public Visibility NotEffectiveVisibility => IsEffectiveNow ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>
-        /// View is expected to open AddRuleDialog when this fires.
-        /// Payload == null → Add new; Payload != null → Edit existing.
-        /// After dialog confirms, View calls back into <see cref="AddNewRule"/>
-        /// or <see cref="ReplaceRule"/>.
+        /// The view opens AddRuleDialog: blank for null, otherwise editing the given rule. On confirm it
+        /// calls <see cref="AddNewRule"/> or <see cref="ReplaceRule"/>.
         /// </summary>
         public event EventHandler<CustomRoutingRule?>? ShowAddOrEditDialogRequested;
 
-        /// <summary>View closes the window when this fires.</summary>
         public event EventHandler? CloseRequested;
 
         /// <summary>Raised after settings.json is opened in an external editor.</summary>
         public event EventHandler? AdvancedEditorOpened;
 
-        /// <summary>
-        /// Returns the XamlRoot of the hosting CustomRulesWindow. Set by the View in its ctor.
-        /// Used so error dialogs raised from this VM render on the CustomRulesWindow instead
-        /// of behind it on MainWindow.
-        /// </summary>
+        /// <summary>The hosting window's root, so error dialogs open on that window.</summary>
         public Func<XamlRoot?>? GetXamlRoot { get; set; }
 
         public async Task LoadAsync()
@@ -64,9 +57,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Drop the SettingsService cache and reload Rules from disk. Called by the window
-        /// when it regains focus, so externally edited customRules / advancedRouting changes
-        /// show up immediately and don't get clobbered by a subsequent Save.
+        /// For when settings.json was edited outside the app: the changes show up, and the next Save
+        /// doesn't overwrite them.
         /// </summary>
         public async Task ReloadFromDiskAsync()
         {
@@ -98,9 +90,8 @@ namespace XrayUI.ViewModels
         [RelayCommand]
         private async Task Save()
         {
-            // The user may have edited settings.json externally via Advanced Edit while this
-            // window was open. Reload so we only overwrite CustomRules; AdvancedRouting
-            // and unrelated fields stay as they are on disk.
+            // Reloaded, so that only CustomRules is overwritten: the user may have edited the rest of
+            // settings.json through the advanced editor meanwhile.
             var s = await settings.ReloadAsync();
             s.CustomRules = Rules.Count == 0
                 ? null
@@ -110,11 +101,9 @@ namespace XrayUI.ViewModels
             {
                 if (!await settings.SaveSettingsAsync(s))
                 {
-                    // Refused rather than thrown: settings.json did not parse, so the reload
-                    // above built on defaults and everything not re-stated here would be lost
-                    // if it were written back. Stop before reapplying routing — running rules
-                    // the disk does not have is the silent half of this failure — and leave the
-                    // window open, so the edits are still there when the file is repaired.
+                    // settings.json did not parse, so the reload above fell back to defaults. Stop
+                    // before reapplying, which would run rules the disk doesn't have, and keep the
+                    // window open so the edits survive until the file is repaired.
                     await dialogs.ShowErrorAsync(
                         L.Settings_InvalidTitle,
                         L.Settings_InvalidMsg,
@@ -127,7 +116,6 @@ namespace XrayUI.ViewModels
                 Debug.WriteLine($"[CustomRules] Failed to persist: {ex.Message}");
             }
 
-            // Rebuild xray config + restart when running in smart mode.
             if (reapplyRouting != null && xray.IsRunning && s.RoutingMode == "smart")
             {
                 try
@@ -147,9 +135,8 @@ namespace XrayUI.ViewModels
         private void Cancel() => CloseRequested?.Invoke(this, EventArgs.Empty);
 
         /// <summary>
-        /// Seed settings.AdvancedRouting with the current default routing template on first
-        /// use, then shell-open settings.json so the user can freely edit the full xray
-        /// routing object. Cache is invalidated, so the next read picks up the user's edits.
+        /// Opens settings.json for free editing of the full xray routing object, seeding
+        /// AdvancedRouting with the default template on first use.
         /// </summary>
         [RelayCommand]
         private async Task OpenAdvancedEditor()

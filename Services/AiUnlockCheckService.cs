@@ -7,16 +7,10 @@ using System.Threading.Tasks;
 
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// Result of an AI API reachability check.
-    /// </summary>
     public enum AiUnlockStatus
     {
-        /// <summary>Not yet checked.</summary>
         Unknown,
-        /// <summary>API endpoint is reachable (unlocked).</summary>
         Unlocked,
-        /// <summary>API endpoint is blocked or unreachable.</summary>
         Blocked
     }
 

@@ -151,14 +151,9 @@
     <Copyright>Copyright (c) PhoenixNil</Copyright>
   </PropertyGroup>
 
-  <!-- Auto-update channel marker. release.yml publishes two variants per RID:
-       plain zips (WindowsAppSDKSelfContained=false, Windows App Runtime must be
-       installed) and "-wasdk" zips (=true, runtime bundled into the app folder).
-       Derived from the same -p:WindowsAppSDKSelfContained the publish already
-       passes, so the binary and the zip it was packed into can never disagree.
-       UpdateService.cs uses this to request the matching release asset — the
-       updater only overwrites files, so a cross-variant update would leave a
-       framework-dependent exe stranded on machines without the runtime. -->
+  <!-- Auto-update channel marker, read by UpdateService.cs, which says why the two variants must
+       not mix. Derived from the -p:WindowsAppSDKSelfContained the publish already passes, so a
+       binary can't disagree with the zip it ships in. -->
   <PropertyGroup Condition="'$(WindowsAppSDKSelfContained)' == 'true'">
     <DefineConstants>$(DefineConstants);WASDK_SELF_CONTAINED</DefineConstants>
   </PropertyGroup>

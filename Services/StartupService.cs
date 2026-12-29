@@ -15,9 +15,8 @@ namespace XrayUI.Services
     /// </summary>
     public unsafe class StartupService
     {
-        // Shared with App.xaml.cs so the flag string lives in exactly one place.
-        // The boot task always passes this; auto-connect-on-boot is a separate
-        // setting (AppSettings.IsAutoConnect) evaluated by MainViewModel.
+        // App.xaml.cs parses this. It says how the app was started, not whether to connect, which is
+        // AppSettings.IsAutoConnect.
         public const string StartupMinimizedArgument = "--startup-minimized";
 
         private const string TaskName = "XrayUI_Autostart";

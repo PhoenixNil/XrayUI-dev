@@ -9,9 +9,8 @@ using XrayUI.Helpers;
 namespace XrayUI.Views
 {
     /// <summary>
-    /// Pure capture UI for a global hotkey combo — no Win32/registration knowledge. The caller
-    /// (PersonalizeControl code-behind) is responsible for probing/registering with user32 after
-    /// the hosting dialog closes, and only committing on success.
+    /// Captures a global hotkey combo and nothing more: registering it with user32 is up to the
+    /// caller, see <c>IDialogService.ShowHotkeyRecorderDialogAsync</c>.
     /// </summary>
     public sealed partial class HotkeyRecorderControl : UserControl
     {

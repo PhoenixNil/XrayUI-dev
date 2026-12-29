@@ -6,17 +6,14 @@ using System.Text.Json.Nodes;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// Predicts the core's refusal of a VLESS or Trojan outbound that has no transport security
-    /// and points at a public address (Xray-core 26.7.11+, <c>validateOutboundTransportSecurity</c>
-    /// in infra/conf/xray.go). The core refuses the whole config file over one such outbound, and
-    /// large shared subscriptions carry dozens of them, so the latency probe leaves them out of
-    /// its config instead of finding them one restart at a time.
+    /// Predicts the core's refusal of a VLESS or Trojan outbound that has no transport security and
+    /// points at a public address (Xray 26.7.11+, <c>validateOutboundTransportSecurity</c> in
+    /// infra/conf/xray.go). One such outbound makes the core refuse the whole config, and large
+    /// shared subscriptions carry dozens, so the latency probe leaves them out up front.
     ///
-    /// Reads the outbound JSON as built, the same fields the core reads, so the builder's
-    /// ServerEntry-to-JSON mapping cannot drift from it. One-sided on purpose: true only when the
-    /// core is certain to refuse. Input this cannot read exactly the way the core does answers
-    /// false, and the core stays the judge (<see cref="CoreStartupDiagnosis"/>). A miss costs one
-    /// core restart; a wrong true would hide a usable node.
+    /// Reads the outbound JSON as built, the same fields the core reads. One-sided on purpose: true
+    /// only when the core is certain to refuse. A miss costs one core restart; a wrong true would
+    /// hide a usable node.
     /// </summary>
     public static class PlaintextProxyRule
     {
