@@ -79,7 +79,6 @@ namespace XrayUI.Views
             _ = DwmSetWindowAttribute(_hwnd, DwmwaWindowCornerPreference, ref cornerPreference, sizeof(int));
 
             ThemeHelper.FollowAppTheme(this, WindowRoot);
-            // After FollowAppTheme, so the backdrop starts from the seeded theme.
             SystemBackdrop = _backdrop;
 
             Activated += OnActivated;
@@ -377,8 +376,6 @@ namespace XrayUI.Views
         private void OnEscapeInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             args.Handled = true;
-            // Out of the search, then out of the node list; only from the overview does Esc close
-            // the panel.
             if (CurrentPanel?.HandleEscape() == true) return;
             HidePanel();
         }

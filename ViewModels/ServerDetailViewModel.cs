@@ -38,18 +38,12 @@ namespace XrayUI.ViewModels
 
         public Func<IEnumerable<ServerEntry>> GetAllServers { get; set; } = static () => [];
 
-        /// <summary>
-        /// Resolves a node's group label. Set by MainViewModel so this VM can read the
-        /// subscription list that lives in ServerListViewModel without a back-reference.
-        /// </summary>
+        /// <summary>Set by MainViewModel: a node's group label, from the subscription list.</summary>
         public Func<ServerEntry?, string> ResolveGroupName { get; set; } = _ => string.Empty;
 
-        /// <summary>
-        /// The running core's local socks/http port (ControlPanelViewModel.ActiveLocalProxyPort),
-        /// set by MainViewModel. Read at the moment the AI checks start, never cached: a reapply
-        /// can move the port without the running state changing, and a check deferred while the
-        /// AI row was hidden would otherwise dial the dead one and paint every service blocked.
-        /// </summary>
+        /// <summary>Set by MainViewModel: the running core's local proxy port. Read when the AI checks
+        /// start, never cached, because a reapply can move it without the running state
+        /// changing.</summary>
         public Func<int?> GetActiveLocalProxyPort { get; set; } = () => null;
 
         private ServerEntry? ResolveChainServer(string id)
@@ -119,38 +113,29 @@ namespace XrayUI.ViewModels
 
         public string SelectedGroupName => ResolveGroupName(SelectedServer);
 
-        /// <summary>
-        /// Opens subscription management. Set by MainViewModel — same indirection as
-        /// <see cref="GetAllServers"/>, so this VM never references ServerListViewModel.
-        /// </summary>
+        /// <summary>Set by MainViewModel: opens subscription management.</summary>
         public Func<Task> OpenSubscriptions { get; set; } = () => Task.CompletedTask;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(GroupVisibility))]
         public partial bool ShowGroupInDetails { get; set; }
 
-        // Only for nodes that actually came from a subscription — the value is a link into
-        // subscription management, and a manually added node has nothing on the other end of it.
-        // Expressed via CanOpenGroup so the row and the link can never disagree.
+        // Only for nodes from a subscription: the value links into subscription management. Expressed
+        // via CanOpenGroup so the row and the link can't disagree.
         public Visibility GroupVisibility
             => ShowGroupInDetails && CanOpenGroup ? Visibility.Visible : Visibility.Collapsed;
 
         public bool CanOpenGroup => !string.IsNullOrEmpty(SelectedServer?.SubscriptionId);
 
-        // Favourite marks the node, not its group, so the star trails the card title. It is an
-        // inline Run rather than a sibling element: a separate FontIcon would need either a fixed
-        // width on the name (killing its wrap) or right-alignment (detaching the star from the
-        // text it marks). Empty string when not favourited — the Run then occupies nothing.
-        // Segoe Fluent Icons FavoriteStarFill, with the separator space baked in so the two
-        // Runs need no significant whitespace between their XAML tags.
+        // The star marks the node, so it trails the card title, as an inline Run: a separate FontIcon
+        // would need either a fixed-width name (killing its wrap) or right alignment (detaching the
+        // star from the text). The leading space saves the two Runs significant whitespace in XAML.
         private const string FavoriteStarFill = " \uE735";
 
         public string FavoriteGlyph => SelectedServer?.IsFavorite == true ? FavoriteStarFill : string.Empty;
 
-        /// <summary>
-        /// Title text for screen readers. The star is a private-use codepoint that reads as garbage,
-        /// so the favourite state has to be spelled out here instead of inferred from the glyph.
-        /// </summary>
+        /// <summary>The star is a private-use codepoint that reads as garbage, so the favourite state
+        /// is spelled out for screen readers.</summary>
         public string SelectedNameAutomationText
             => SelectedServer?.IsFavorite == true
                 ? $"{SelectedName} {L.ServerDetail_Favorited}"
@@ -159,10 +144,8 @@ namespace XrayUI.ViewModels
         [RelayCommand(CanExecute = nameof(CanOpenGroup))]
         private Task OpenGroup() => OpenSubscriptions();
 
-        /// <summary>
-        /// Re-reads the group label. Needed for edits that change the label without touching the
-        /// selected <see cref="ServerEntry"/> itself — renaming or deleting a subscription.
-        /// </summary>
+        /// <summary>For edits that change the label without touching the selected node: renaming or
+        /// deleting its subscription.</summary>
         public void RefreshGroupName()
         {
             OnPropertyChanged(nameof(SelectedGroupName));
@@ -482,9 +465,6 @@ namespace XrayUI.ViewModels
             _aiCheckCts = null;
         }
 
-        /// <summary>
-        /// Called by the view / MainViewModel when the proxy starts or stops.
-        /// </summary>
         public void OnProxyRunningChanged(bool isRunning)
         {
             CancelPendingAiCheck();
@@ -496,11 +476,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Runs the three checks for the live session unless their results could not be seen:
-        /// while the AI row is hidden they are three HTTPS round trips through the new node on
-        /// every connect, competing with the user's own first requests. Showing the row
-        /// mid-session re-enters here; a session that already has results or an in-flight check
-        /// is left alone.
+        /// Runs the three checks unless the AI row is hidden: they are three HTTPS round trips through
+        /// the new node on every connect. Showing the row mid-session comes back here; a session that
+        /// already has results or a check in flight is left alone.
         /// </summary>
         private void StartAiUnlockChecksIfNeeded()
         {
@@ -510,10 +488,9 @@ namespace XrayUI.ViewModels
             if (_openAiStatus is not null || _claudeStatus is not null || _geminiStatus is not null)
                 return;
 
-            // No local port means a config profile publishes no socks/http inbound, so there is
-            // nothing to probe through. Leave the dots neutral instead of running the checks:
-            // every failure path in AiUnlockCheckService reports Blocked, which would paint a
-            // red "this node is blocked" for what is really "we never reached the core".
+            // No local port means the config profile has no socks/http inbound to probe through. Leave
+            // the dots neutral: AiUnlockCheckService reports every failure as Blocked, and a red dot
+            // would blame the node.
             if (GetActiveLocalProxyPort() is { } port)
                 _ = RunAiUnlockChecksAsync(port);
         }
@@ -523,10 +500,8 @@ namespace XrayUI.ViewModels
             var cts = new CancellationTokenSource();
             _aiCheckCts = cts;
 
-            // Update each indicator the moment its own check returns, instead of
-            // batching with Task.WhenAll (which would gate every dot on the slowest
-            // check — Gemini). The await resumes on the UI thread, so touching the
-            // status brushes here is safe.
+            // Each dot updates when its own check returns, not when the slowest one does. The
+            // await resumes on the UI thread, so the brushes can be touched here.
             async Task RunOne(Task<AiUnlockStatus> check, Action<AiUnlockStatus> assign)
             {
                 var status = await check;
@@ -537,8 +512,7 @@ namespace XrayUI.ViewModels
 
             try
             {
-                // All three requests are kicked off before the first await, so they
-                // still run in parallel.
+                // All three start before the first await, so they run in parallel.
                 await Task.WhenAll(
                     RunOne(_aiUnlockCheck.CheckOpenAiAsync(httpProxyPort, cts.Token), s => _openAiStatus = s),
                     RunOne(_aiUnlockCheck.CheckClaudeAsync(httpProxyPort, cts.Token), s => _claudeStatus = s),

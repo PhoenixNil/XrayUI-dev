@@ -13,64 +13,45 @@ using XrayUI.Models;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// "Real delay" latency test (v2rayN-style): routes a real HTTP request through each server
-    /// and times the round trip. Spins up a dedicated throwaway xray core with its own ports and
-    /// config — completely separate from the live connection owned by <see cref="XrayService"/> —
-    /// so it works even when nothing is connected and never disturbs the user's active session.
-    ///
-    /// A chain is measured through both hops (its exit hop dialing through its entry hop, as the
-    /// live config builds it), so its number is the full chain's round trip.
+    /// The "real delay" latency test: times a real HTTP request through each server, on a throwaway
+    /// xray core with its own ports and config. Works with nothing connected and never touches the
+    /// live session. A chain is measured through both hops, as the live config dials it.
     /// </summary>
     public sealed class RealLatencyProbeService(SettingsService settings, TunService tunService)
     {
-        /// <summary>
-        /// Live "a TUN session currently owns the default route" check, wired by the composition
-        /// root (same callback pattern as ControlPanelViewModel.GetSelectedServer). Preferred over
-        /// settings.IsTunMode, which is persisted runtime state that lags the UI toggle and can
-        /// survive a crash as a stale true.
-        /// </summary>
+        /// <summary>True while a TUN session owns the default route; set by MainViewModel. Not
+        /// settings.IsTunMode, which lags the UI toggle and can survive a crash as a stale
+        /// true.</summary>
         public Func<bool> IsTunActive { get; set; } = () => false;
 
-        // HTTPS on purpose. Some CDN/Worker-fronted nodes never relay plaintext HTTP to a domain
-        // target (and SOCKS5 here hands the core the hostname, not an IP), so the http:// form of
-        // this URL timed out on every node of such a subscription even though they browse fine.
-        // Same URL as mihomo's default health check.
+        // HTTPS on purpose: some CDN/Worker-fronted nodes never relay plaintext HTTP to a domain
+        // target, so an http:// URL times out on nodes that browse fine. Same URL as mihomo's default
+        // health check.
         private const string TestUrl = "https://www.gstatic.com/generate_204";
 
-        // Overall budget for one server's whole warm-up-then-measure cycle. 7s (vs v2rayN's 10s):
-        // a usable node returns its 204 well under this, and the shorter ceiling caps how long
-        // silent black-hole nodes stall the batch tail.
+        // For one server's whole warm-up-and-measure cycle. A usable node answers well under this,
+        // and it caps how long silent black-hole nodes hold up the batch.
         private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(7);
 
-        // Probe each server twice on a *reused* (keep-alive) connection and keep the fastest:
-        // the first request pays the one-time tunnel + TLS handshake (very pricey for reality),
-        // the second rides the warm connection and reflects steady-state RTT (≈ a TCP ping).
-        // This is exactly what v2rayN's GetRealPingTime does, so the numbers line up with it.
+        // On one kept-alive connection, keeping the fastest: the first request pays for the tunnel
+        // and TLS handshake, the second shows the steady-state RTT. Same as v2rayN, so the numbers
+        // compare.
         private const int ProbeIterations = 2;
         private const int InterProbeDelayMs = 100;
 
-        // Up to 32 in-flight probes through the single test core. Comfortably safe — still more
-        // conservative than v2rayN (which runs a whole page concurrently with no per-item cap),
-        // and xray (Go) / .NET handle it trivially; the warm-up-take-min above keeps measurements
-        // stable even under brief contention. Halves the wave count vs 16 for dozens of nodes.
+        // Keeping the fastest of the two probes is what keeps the numbers stable at this concurrency.
         private const int MaxConcurrency = 32;
 
-        // Upper bound on waiting for the throwaway core's readiness line (printed after every
-        // socks inbound is bound — see XrayReadySignal). Normally arrives in tens of ms; the
-        // cap reproduces the old fixed-delay behavior if the core stays silent.
+        // Cap on waiting for the core's readiness line (see XrayReadySignal); normally tens of ms.
         private static readonly TimeSpan CoreReadyCap = TimeSpan.FromSeconds(2);
 
         /// <summary>
-        /// How many nodes the core may reject, one restart each, before the run is given up as
-        /// failed. A rejection is a config-parse error, so each restart costs a process spawn
-        /// plus a parse of the whole config (about 180 ms at 2,000 nodes); the cap bounds a list
-        /// made almost entirely of unloadable nodes. Plaintext nodes the core is certain to
-        /// refuse never reach the core, so they do not count against it.
+        /// How many nodes the core may reject, at one restart each, before the run fails. A restart
+        /// costs a process spawn plus a parse of the whole config (about 180 ms at 2,000 nodes).
+        /// Plaintext nodes the core is certain to refuse never reach it, so they don't count.
         /// </summary>
         private const int MaxRejectedNodes = 32;
 
-        // Dedicated config path, separate from XrayService's xray_config.json so a test never
-        // clobbers the live session's config file.
         private static readonly string ConfigPath = AppPaths.XraySpeedtestConfigPath;
 
         // One run at a time: every run writes ConfigPath and deletes it when done, so a
@@ -82,14 +63,13 @@ namespace XrayUI.Services
         public string LastError { get; private set; } = string.Empty;
 
         /// <summary>
-        /// Probes every server in <paramref name="servers"/> and reports each result through
-        /// <paramref name="onResult"/> (latency in ms, or -1 for timeout/failure) as it lands.
-        /// The HTTP timing runs off the UI thread for accuracy; <paramref name="onResult"/> is
-        /// marshalled back to the calling (UI) thread, so it may touch bound state directly.
+        /// Reports each server's latency (ms, or -1 for a failure) through
+        /// <paramref name="onResult"/> as it lands, on the calling (UI) thread. The timing itself runs
+        /// off that thread, for accuracy.
         /// </summary>
-        /// <param name="availableServers">The whole server list, which chains resolve their hops
-        /// from (a hop may be outside <paramref name="servers"/>). Read on the calling (UI)
-        /// thread, so the live collection is fine.</param>
+        /// <param name="availableServers">The whole server list: a chain's hops may lie outside
+        /// <paramref name="servers"/>. Read on the calling thread, so the live collection is
+        /// fine.</param>
         public async Task ProbeAllAsync(
             IReadOnlyList<ServerEntry> servers,
             IEnumerable<ServerEntry> availableServers,
@@ -185,12 +165,10 @@ namespace XrayUI.Services
                     entries[i] = entries[i] with { Port = LoopbackPort.PickFree() };
                 }
 
-                // Write the dedicated multi-inbound speed-test config and start the
-                // throwaway core on it. One config carries every node, and the core refuses the
-                // whole file over a single outbound it will not load (a removed Shadowsocks
-                // cipher, a plaintext node step 1 could not rule on). Its error names that
-                // outbound, so that node is reported failed and the core restarted without it;
-                // otherwise one such node in a subscription fails the test for every other.
+                // One config carries every node, and the core refuses the whole file over a single
+                // outbound it will not load (a removed Shadowsocks cipher, a plaintext node that
+                // IsRefusedAsPlaintext could not rule on). Its error names that outbound, so that node
+                // is reported failed and the core restarted without it.
                 Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
                 int rejectedNodes = 0;
                 while (true)
@@ -233,7 +211,6 @@ namespace XrayUI.Services
                     }
                 }
 
-                // Probe each server through its own socks port (capped concurrency).
                 using var throttle = new SemaphoreSlim(MaxConcurrency);
                 List<Task> tasks = [with(capacity: entries.Count)];
                 foreach (var e in entries)
@@ -254,7 +231,6 @@ namespace XrayUI.Services
             }
             finally
             {
-                // Tear down the throwaway core and its temp config.
                 KillAndDispose(process);
 
                 try
@@ -336,9 +312,6 @@ namespace XrayUI.Services
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(ProbeTimeout);
 
-                // Warm up, then measure: reuse the same client so later requests ride the
-                // kept-alive connection (no repeated tunnel/TLS handshake). Keep the fastest —
-                // that's the steady-state RTT, mirroring v2rayN's real-ping.
                 var best = -1;
                 for (var i = 0; i < ProbeIterations; i++)
                 {

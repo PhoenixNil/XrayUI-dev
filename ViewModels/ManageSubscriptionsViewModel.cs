@@ -69,10 +69,8 @@ namespace XrayUI.ViewModels
         private const int AddPageIndex    = 0;
         private const int ManagePageIndex = 1;
 
-        /// <summary>
-        /// Opens the dialog straight on the manage page. For entry points that already name an
-        /// existing subscription (the detail pane's group link) instead of offering to add one.
-        /// </summary>
+        /// <summary>For entry points that name an existing subscription, such as the detail pane's
+        /// group link.</summary>
         public void ShowManagePage() => SelectedIndex = ManagePageIndex;
 
         public bool IsAddPage => SelectedIndex == AddPageIndex;

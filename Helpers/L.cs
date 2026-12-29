@@ -1,13 +1,9 @@
 ﻿namespace XrayUI.Helpers;
 
 /// <summary>
-/// Strongly-typed accessors for resource strings. Each property is the canonical
-/// way to look up a localized string from C# — compiler catches typos, IDE
-/// supports go-to-definition. XAML still uses <c>x:Uid</c> on the same key
-/// (the resw entry key for XAML carries a property suffix like <c>.Text</c>;
-/// the C# key here matches the bare name).
-///
-/// Entries are added incrementally as call sites are localized.
+/// Strongly-typed accessors for the strings C# looks up, so a typo fails to compile. XAML uses
+/// <c>x:Uid</c> instead, whose .resw keys carry a property suffix such as <c>.Text</c>. Strings
+/// with placeholders go through <c>Loc.Format</c> at the call site.
 /// </summary>
 public static class L
 {
@@ -68,7 +64,7 @@ public static class L
     public static string Share_Title    => Loc.GetString("Share_Title");
     public static string Share_CopyLink => Loc.GetString("Share_CopyLink");
 
-    // ── Edit server dialog (extras not in stash) ───────────────────────────
+    // ── Edit server dialog (continued) ─────────────────────────────────────
     public static string EditServer_SocksUsername        => Loc.GetString("EditServer_SocksUsername");
     public static string EditServer_EchPlaceholder       => Loc.GetString("EditServer_EchPlaceholder");
     public static string EditServer_FinalmaskPlaceholder => Loc.GetString("EditServer_FinalmaskPlaceholder");
@@ -104,11 +100,6 @@ public static class L
     public static string Error_UpdaterLaunchFailed => Loc.GetString("Error_UpdaterLaunchFailed");
 
     // ── Config profiles ──────────────────────────────────────────
-    // The window's own labels live on x:Uids (ConfigProfile_Header, _SlotTun, _SlotProxy,
-    // _Subtitle, _EnableTitle, _ResetBtn, _SaveBtn, _CloseBtn) and need no accessor here.
-    // The two formatted strings (ConfigProfile_ErrTunNameMismatch,
-    // ConfigProfile_WarnUnknownOutboundTag) go through Loc.Format, matching the split used by
-    // CustomRules_OpenEditorFailedMsg.
     public static string ConfigProfile_Title                => Loc.GetString("ConfigProfile_Title");
     public static string ConfigProfile_LoadFailed           => Loc.GetString("ConfigProfile_LoadFailed");
     public static string ConfigProfile_ExternalChangeWarning => Loc.GetString("ConfigProfile_ExternalChangeWarning");
@@ -147,9 +138,8 @@ public static class L
     public static string Startup_AccessDenied => Loc.GetString("Startup_AccessDenied");
     public static string Update_Updating   => Loc.GetString("Update_Updating");
     public static string Update_ConfirmNotesHeader     => Loc.GetString("Update_ConfirmNotesHeader");
-    /// <summary>Language code for picking a branch of the website changelog feed ("zh" / "en").
-    /// Resolved through the resource loader so it follows the active UI language automatically,
-    /// including the "follow system" case — no locale parsing needed.</summary>
+    /// <summary>Which language of the changelog feed to show ("zh" / "en"). A resource string, so
+    /// it follows the UI language, "follow system" included.</summary>
     public static string Update_ChangelogLanguage     => Loc.GetString("Update_ChangelogLanguage");
     public static string Update_ConfirmNow            => Loc.GetString("Update_ConfirmNow");
     public static string Update_ConfirmLater          => Loc.GetString("Update_ConfirmLater");
@@ -254,8 +244,7 @@ public static class L
     public static string Log_Clear         => Loc.GetString("Log_Clear");
     public static string Log_PrivacyTooltip => Loc.GetString("Log_PrivacyTooltip");
 
-    // ── LogWindow route test (RouteTest_OutboundTag / _NoRuleMatched / _Failed take {0} — use
-    //    Loc.Format at the call site) ─────────────────────────────────────────
+    // ── LogWindow route test ───────────────────────────────────────────────
     public static string RouteTest_Title             => Loc.GetString("RouteTest_Title");
     public static string RouteTest_Placeholder       => Loc.GetString("RouteTest_Placeholder");
     public static string RouteTest_Run               => Loc.GetString("RouteTest_Run");
@@ -273,7 +262,6 @@ public static class L
     public static string MainWindow_Close      => Loc.GetString("MainWindow_Close");
     public static string Tray_Open             => Loc.GetString("Tray_Open");
     public static string Tray_Exit             => Loc.GetString("Tray_Exit");
-    // Tray_TooltipRunning is parameterized ("XrayUI - {0}") — use Loc.Format at the call site.
     public static string Tray_TooltipIdle      => Loc.GetString("Tray_TooltipIdle");
     public static string TrayPanel_Connected       => Loc.GetString("TrayPanel_Connected");
     public static string TrayPanel_OpenMain        => Loc.GetString("TrayPanel_OpenMain");
@@ -364,8 +352,7 @@ public static class L
     public static string Dns_Strategy_V6Only    => Loc.GetString("Dns_Strategy_V6Only");
     public static string Dns_Strategy_Auto      => Loc.GetString("Dns_Strategy_Auto");
 
-    // ── Xray engine / chain / TUN preflight (parameterless; parameterized keys
-    //    like Xray_ExeNotFound / XrayLog_Started use Loc.Format at the call site) ──
+    // ── Xray engine / chain / TUN preflight ────────────────────────────────
     public static string Xray_Hint_PlaintextProxy => Loc.GetString("Xray_Hint_PlaintextProxy");
     public static string XrayLog_Stopped         => Loc.GetString("XrayLog_Stopped");
     public static string XrayLog_ProcessExited   => Loc.GetString("XrayLog_ProcessExited");

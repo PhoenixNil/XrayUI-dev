@@ -24,8 +24,6 @@
             <TextBlock x:Uid="ConfigProfile_Header"
                        Text="配置文件"
                        Style="{ThemeResource SubtitleTextBlockStyle}" />
-            <!-- Which slot, and whether that slot is on, are one decision — keeping them on a
-                 single line says so, and spares the editor a whole row of chrome. -->
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <controls:Segmented x:Name="SlotPicker"
                                     Grid.Column="0"

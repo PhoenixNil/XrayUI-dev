@@ -153,11 +153,9 @@ namespace XrayUI.Views
             return true;
         }
 
-        // The bindings have already swapped the views by the time this runs: x:Bind subscribed to
-        // the view model before OnLoaded did, so its handler has applied IsNodePickerOpen to both
-        // views (the overview's Visibility and the list's x:Load) before this one runs. So the
-        // window can measure the new view right away. The old one is out of the layout by now and
-        // stays on screen only for its slide out.
+        // x:Bind subscribed to the view model before OnLoaded did, so both views have already been
+        // swapped by the time this runs and the new one can be measured right away. The old one is
+        // out of the layout and stays on screen only for its slide out.
         private void OnViewSwitched()
         {
             var pickerOpen = ViewModel.IsNodePickerOpen;

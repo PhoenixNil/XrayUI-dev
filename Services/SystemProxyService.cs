@@ -23,7 +23,6 @@ namespace XrayUI.Services
 
         // ── Public API ────────────────────────────────────────────────────────
 
-        /// <summary>Enables the system proxy and points HTTP/HTTPS traffic to host:port.</summary>
         public static void SetProxy(string host, int port)
         {
             try

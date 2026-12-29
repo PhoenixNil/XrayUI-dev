@@ -6,9 +6,8 @@ using XrayUI.Models;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// Produces standard share links from a ServerEntry.
-    /// Exact inverse of NodeLinkParser — formats are kept in sync.
-    /// Returns null for unsupported protocols or entries missing required fields.
+    /// Share links for a ServerEntry, the exact inverse of <see cref="NodeLinkParser"/>. Null for
+    /// unsupported protocols or entries missing required fields.
     /// </summary>
     public static class NodeLinkSerializer
     {
@@ -49,7 +48,6 @@ namespace XrayUI.Services
         {
             if (string.IsNullOrEmpty(s.Uuid)) return null;
 
-            // "tls" when security == tls, else empty — mirrors ParseVmess reading
             var tls = s.Security?.ToLowerInvariant() == "tls" ? "tls" : "";
 
             var payload = new JsonObject
@@ -90,7 +88,6 @@ namespace XrayUI.Services
             link.Add("type", network);
             link.Add("security", security);
 
-            // TLS / Reality shared params
             if (security is "tls" or "reality")
             {
                 link.Add("sni", s.Sni);
@@ -108,7 +105,6 @@ namespace XrayUI.Services
             if (security == "reality")
                 link.AddReality(s);
 
-            // Transport params
             if (network is "ws" or "grpc" or "xhttp")
                 link.Add("path", s.Path);
 
@@ -125,7 +121,6 @@ namespace XrayUI.Services
             var vlessEnc = string.IsNullOrEmpty(s.VlessEncryption) ? "none" : s.VlessEncryption;
             link.Add("encryption", vlessEnc);
 
-            // VLESS flow (xtls-rprx-vision etc.)
             link.Add("flow", s.Flow);
             link.Add("fm", FinalmaskJson.NormalizeForShare(s.Finalmask));
 
@@ -140,9 +135,7 @@ namespace XrayUI.Services
 
             var link = new LinkBuilder("hysteria2", s.Password, s.Host, s.Port);
 
-            // Everything the mask can express as a dedicated link parameter is lifted out by
-            // FinalmaskJson; whatever is left rides along in fm=. This method only maps the
-            // results onto query keys.
+            // FinalmaskJson lifts out what has a link parameter of its own; the rest goes in fm=.
             var (hasSalamanderObfs, obfsPassword, mask) =
                 FinalmaskJson.TakeHysteria2Salamander(FinalmaskJson.NormalizeForShare(s.Finalmask));
             var (hopPorts, finalmask) = FinalmaskJson.TakeHysteria2UdpHop(mask);
@@ -199,10 +192,8 @@ namespace XrayUI.Services
 
             var link = new LinkBuilder("anytls", s.Password, s.Host, s.Port > 0 ? s.Port : 443);
 
-            // sni + insecure are the whole official anytls scheme; security=reality (with pbk/sid/
-            // spx) and fp/hpkp/fm are appended only when set, so a plain TLS node still shares
-            // as a stock-compatible link while reality and finalmask survive a round-trip.
-            // Reality must be explicit; TLS is the scheme's default and stays implicit.
+            // sni and insecure are the whole official anytls scheme. Everything else is added only when
+            // set, so a plain TLS node still shares as a link any anytls client reads.
             if (isReality)
                 link.Add("security", "reality");
             link.Add("sni", s.Sni);

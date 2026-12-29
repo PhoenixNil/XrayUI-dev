@@ -5,11 +5,10 @@ using XrayUI.Models;
 namespace XrayUI.Helpers
 {
     /// <summary>
-    /// Runtime mutable store for global hotkeys (start/stop, restore, routing mode).
-    /// Loaded from AppSettings at startup; updated live by the Personalize page so MainWindow
-    /// can re-register with user32 immediately, before Done persists the change — mirrors
-    /// <see cref="ProtocolColorStore"/>. No separate enabled flag: a hotkey is active whenever
-    /// its VirtualKey is non-zero (assigned), matching PowerToys' shortcut behavior.
+    /// Runtime store for the global hotkeys (start/stop, restore, routing mode). Loaded from
+    /// AppSettings at startup and updated live by the Personalize page, so MainWindow can
+    /// re-register them before Done persists the change. There is no enabled flag: a hotkey is
+    /// active whenever its VirtualKey is non-zero, as in PowerToys.
     /// </summary>
     public static class GlobalHotkeyStore
     {
@@ -22,10 +21,8 @@ namespace XrayUI.Helpers
         public const uint ModShift = 0x0004;
         public const uint ModWin = 0x0008;
 
-        /// <summary>Win32 MOD_NOREPEAT — suppresses repeated WM_HOTKEY messages from keyboard
-        /// auto-repeat while the combo is held. Applied at RegisterHotKey call sites only, never
-        /// stored/persisted alongside the user-facing modifiers above (it isn't part of the combo
-        /// the user picked, just a registration-time flag).</summary>
+        /// <summary>Win32 MOD_NOREPEAT: no repeated WM_HOTKEY while the combo is held. Added when
+        /// registering only, never stored, because it isn't part of the combo the user picked.</summary>
         public const uint ModNoRepeat = 0x4000;
 
         public static uint ToggleModifiers { get; set; }
@@ -40,9 +37,6 @@ namespace XrayUI.Helpers
         public static event EventHandler? HotkeysChanged;
         public static void NotifyHotkeysChanged() => HotkeysChanged?.Invoke(null, EventArgs.Empty);
 
-        /// <summary>Reads the combo for a global hotkey id — lets
-        /// callers that already branch on id (MainWindow's registration loop, the Personalize
-        /// hotkey dialog) avoid a separate Toggle/Restore branch just to pick the right fields.</summary>
         public static (uint Mods, uint Vk) GetCombo(int id) => id switch
         {
             ToggleId => (ToggleModifiers, ToggleVirtualKey),
@@ -51,7 +45,6 @@ namespace XrayUI.Helpers
             _ => (0, 0),
         };
 
-        /// <summary>See <see cref="GetCombo"/>.</summary>
         public static void SetCombo(int id, uint mods, uint vk)
         {
             if (id == ToggleId) { ToggleModifiers = mods; ToggleVirtualKey = vk; }
@@ -103,10 +96,8 @@ namespace XrayUI.Helpers
             return sb.ToString();
         }
 
-        // VK_OEM_* codes are positional (US QWERTY) rather than character-based, so ToUnicode/
-        // the active keyboard layout would be needed for a fully layout-correct label. Hardcoding
-        // the US QWERTY glyph is the same simplification most editors' keybinding UIs make, and is
-        // sufficient here without pulling in MapVirtualKey/ToUnicode interop.
+        // VK_OEM_* codes are positional, so these are the US QWERTY glyphs. A layout-correct label
+        // would need MapVirtualKey/ToUnicode interop.
         private static string KeyName(uint vk) => vk switch
         {
             >= 0x30 and <= 0x39 => ((char)vk).ToString(), // 0-9

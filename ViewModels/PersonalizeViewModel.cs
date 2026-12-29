@@ -14,9 +14,7 @@ namespace XrayUI.ViewModels
         private readonly IDialogService _dialogs = dialogs;
         private readonly StartupService _startup = startup;
 
-        /// <summary>Exposed so PersonalizeControl code-behind can show the hotkey recorder
-        /// dialog — the actual Win32 register/unregister probe stays in code-behind (needs the
-        /// Window handle), so this VM doesn't own that flow end-to-end.</summary>
+        /// <summary>For the hotkey flow in PersonalizeControl, which needs the window handle.</summary>
         public IDialogService Dialogs => _dialogs;
 
         private int _initialLanguageIndex = -1;
@@ -27,11 +25,8 @@ namespace XrayUI.ViewModels
         public event EventHandler? CloseRequested;
         public event EventHandler? PresetImported;
 
-        /// <summary>Set by MainViewModel (ControlPanel.IsRunning). A preset/Clash import
-        /// reloads the server list from disk, which orphans the live connection's node
-        /// reference without touching the running xray process — the caller checks this
-        /// before importing and blocks with a message to disconnect first, rather than
-        /// silently leaving the UI showing a "running" state with no active node.</summary>
+        /// <summary>Set by MainViewModel. An import reloads the server list from disk, which would
+        /// orphan the live connection's node, so callers block it while the proxy runs.</summary>
         public Func<bool>? IsProxyRunning { get; set; }
 
         // ── Colors ────────────────────────────────────────────────────────────
@@ -109,8 +104,6 @@ namespace XrayUI.ViewModels
 
         // ── Language ──────────────────────────────────────────────────────────
 
-        /// <summary>Bound to the language ComboBox's ItemsSource — single source of truth
-        /// for the dropdown contents. Adding a language is a one-line edit in LanguageHelper.</summary>
         public LanguageInfo[] SupportedLanguages => LanguageHelper.SupportedLanguages;
 
         [ObservableProperty]
@@ -118,15 +111,11 @@ namespace XrayUI.ViewModels
 
         partial void OnSelectedLanguageIndexChanged(int value)
         {
-            // Hint visibility tracks divergence from the loaded value, not whether the user
-            // touched the dropdown — flipping back to the initial choice clears the hint too.
             if (!_suppressLanguageRestartHint)
                 UpdateRestartHint();
         }
 
         // ── Region (domestic region for smart routing) ─────────────────────────
-        // Lives under the Application-language expander. Like language, it only takes effect
-        // on the next process start, so it shares the restart hint below.
 
         /// <summary>Region codes, in the same order as the region ComboBox items in PersonalizeControl.xaml.</summary>
         private static readonly string[] RegionCodes = ["cn", "ru", "ir"];
@@ -140,12 +129,11 @@ namespace XrayUI.ViewModels
                 UpdateRestartHint();
         }
 
-        /// <summary>Selected region code, clamped to a valid entry; persisted to <see cref="AppSettings.RoutingRegion"/>.</summary>
         private string SelectedRegionCode =>
             (uint)SelectedRegionIndex < (uint)RegionCodes.Length ? RegionCodes[SelectedRegionIndex] : RegionCodes[0];
 
-        /// <summary>True when language or region diverges from the loaded baseline — both apply
-        /// only after a process restart, so the InfoBar offers one.</summary>
+        /// <summary>True while language or region differs from the loaded value; flipping back clears
+        /// it. Both apply only after a process restart, so the InfoBar offers one.</summary>
         [ObservableProperty]
         public partial bool ShowRestartHint { get; set; }
 
@@ -157,9 +145,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Persists the restart-gated settings — language and routing region, which only take
-        /// effect on the next process start. Returns false when nothing was written, so the caller
-        /// does not restart into a process that comes back showing the old values.
+        /// Persists language and routing region, which only take effect on the next process start.
+        /// Returns false when nothing was written, so the caller doesn't restart for nothing.
         /// </summary>
         public async Task<bool> ApplyPendingChangesAsync()
         {
@@ -191,11 +178,8 @@ namespace XrayUI.ViewModels
 
         partial void OnOpenServerFilterPanelOnStartupChanged(bool value) => UpdateDisplaySettingsUnsavedHint();
 
-        /// <summary>True once any of the display toggles above diverges from the
-        /// last-loaded/last-saved baseline. They all apply live immediately (see
-        /// MainViewModel's PropertyChanged wiring), but only persist to disk when "完成" is
-        /// clicked — same live-now/persist-on-Done split as hotkeys — so this drives an InfoBar
-        /// reminder instead of leaving a silent toggle as the only feedback.</summary>
+        /// <summary>True while a display toggle above differs from what is on disk. They apply live but
+        /// persist only on "完成", so an InfoBar reminds the user.</summary>
         [ObservableProperty]
         public partial bool ShowDisplaySettingsUnsavedHint { get; set; }
 
@@ -208,20 +192,17 @@ namespace XrayUI.ViewModels
         }
 
         // ── Startup ───────────────────────────────────────────────────────────
-        // The odd pair on this page: these two persist the moment they change instead of
-        // on "完成". SetStartupEnabled creates or deletes a real Task Scheduler task, and
-        // the panel can be dismissed with the back button without ever reaching Done — a
-        // task that exists while settings.json says it doesn't just gets "corrected" away
-        // by MainViewModel's reconcile on the next launch.
+        // Unlike the rest of this page, these persist the moment they change: SetStartupEnabled
+        // creates or deletes a real Task Scheduler task, and the back button can leave without Done,
+        // which would leave settings.json disagreeing with the task.
 
-        /// <summary>Guards the change handlers when we write the value ourselves (initial
-        /// load, external reconcile, failure rollback) rather than the user flipping it.</summary>
+        /// <summary>Set while we write the value ourselves (load, reconcile, rollback), so the change
+        /// handlers don't take it for the user's gesture.</summary>
         private bool _isStartupInternalUpdate;
 
-        /// <summary>Wired by MainViewModel to the control panel: id of the node xray is
-        /// running right now, or null when stopped. Turning auto-connect on mid-session
-        /// records it as the auto-connect target — otherwise enabling it after connecting would
-        /// leave nothing to connect to until the next manual connect.</summary>
+        /// <summary>Set by MainViewModel: id of the node xray is running, or null when stopped. Turning
+        /// auto-connect on mid-session records it as the target; otherwise there might be none until
+        /// the next manual connect.</summary>
         public Func<string?>? GetActiveServerId { get; set; }
 
         [ObservableProperty]
@@ -304,13 +285,11 @@ namespace XrayUI.ViewModels
             await _settings.SaveSettingsAsync(s);
         });
 
-        /// <summary>Adopts the Task Scheduler's own answer (external state is ground truth,
-        /// see MainViewModel.ReconcileStartupTaskAsync). Internal write — the task already
-        /// matches, so re-registering it would be a pointless second RPC.</summary>
+        /// <summary>Adopts the Task Scheduler's own answer. The task already matches, so nothing is
+        /// registered again.</summary>
         public void ApplyExternalStartupState(bool enabled) =>
             SetStartupInternal(() => IsStartupEnabled = enabled);
 
-        /// <summary>Assigns a startup property without running its user-gesture side effect.</summary>
         private void SetStartupInternal(Action assign)
         {
             _isStartupInternalUpdate = true;
@@ -319,9 +298,6 @@ namespace XrayUI.ViewModels
         }
 
         // ── Global hotkeys ────────────────────────────────────────────────────
-        // No separate enabled flag — a hotkey is active whenever it has a combo assigned,
-        // matching PowerToys' shortcut behavior. Assign via the recorder button (which auto-sets
-        // on capture); clear via its right-click "清除快捷键" menu item (PersonalizeControl.xaml.cs).
 
         [ObservableProperty]
         public partial string HotkeyToggleDisplay { get; set; } = "";
@@ -332,8 +308,7 @@ namespace XrayUI.ViewModels
         [ObservableProperty]
         public partial string HotkeyRoutingDisplay { get; set; } = "";
 
-        /// <summary>True once a combo is recorded — drives the "+" assign-shortcut icon shown
-        /// only in the unset state (PowerToys-style), hidden once a real combo is displayed.</summary>
+        /// <summary>True once a combo is recorded; until then the button shows a "+".</summary>
         [ObservableProperty]
         public partial bool HotkeyToggleIsSet { get; set; }
 
@@ -343,8 +318,8 @@ namespace XrayUI.ViewModels
         [ObservableProperty]
         public partial bool HotkeyRoutingIsSet { get; set; }
 
-        /// <summary>Assigns a global hotkey combo and notifies MainWindow to re-register.
-        /// Caller (code-behind) is responsible for the actual user32 register/unregister probe.</summary>
+        /// <summary>Stores the combo and has MainWindow re-register it. The caller has already probed
+        /// it with user32.</summary>
         public void SetHotkey(int id, uint mods, uint vk)
         {
             GlobalHotkeyStore.SetCombo(id, mods, vk);
@@ -352,7 +327,6 @@ namespace XrayUI.ViewModels
             GlobalHotkeyStore.NotifyHotkeysChanged();
         }
 
-        /// <summary>Resets the given hotkey back to unset. See <see cref="SetHotkey"/>.</summary>
         public void ClearHotkey(int id) => SetHotkey(id, 0, 0);
 
         private void RefreshDisplay(int id)
@@ -410,11 +384,9 @@ namespace XrayUI.ViewModels
         public static bool PresetExists() => PresetImportService.PresetExists();
 
         /// <summary>
-        /// Parses a Clash YAML config and appends its supported nodes to the saved server list
-        /// (pure append, no dedupe — same semantics as "import from link"). Reuses the
-        /// <see cref="PresetImported"/> reload path so the live list refreshes from disk.
-        /// Returns (imported, skipped). Throws on invalid YAML — the caller surfaces it.
-        /// Caller is expected to check <see cref="IsProxyRunning"/> and block before calling.
+        /// Appends the supported nodes of a Clash config to the saved server list, without dedupe, as
+        /// "import from link" does. The live list refreshes through <see cref="PresetImported"/>. Throws
+        /// on invalid YAML. Callers check <see cref="IsProxyRunning"/> first.
         /// </summary>
         public async Task<(int Imported, int Skipped)> ImportClashConfigAsync(string yamlText)
         {
@@ -499,8 +471,7 @@ namespace XrayUI.ViewModels
                 _                    => "Default"
             };
             s.BackdropSetting = ThemeHelper.CurrentBackdrop;
-            // Redundant while Done holds the startup writers' lock, but kept: these are the
-            // authoritative UI values regardless of what the reload above returned.
+            // These UI values win over whatever the reload above returned.
             s.IsStartupEnabled = IsStartupEnabled;
             s.IsAutoConnect = IsAutoConnect;
             s.IsAutoConnectOnOpen = IsAutoConnectOnOpen;
@@ -508,14 +479,11 @@ namespace XrayUI.ViewModels
             s.ShowAiUnlockInDetails = ShowAiUnlockInDetails;
             s.ShowGroupInDetails = ShowGroupInDetails;
             s.OpenServerFilterPanelOnStartup = OpenServerFilterPanelOnStartup;
-            // Re-baseline so the unsaved-changes hint clears now that these match disk —
-            // otherwise reopening Personalize later would show a stale "unsaved" hint for
-            // values that were, in fact, already saved here.
+            // These now match disk, so the unsaved-changes hint clears.
             _displaySettingsBaseline = (ShowLatencyInDetails, ShowAiUnlockInDetails, ShowGroupInDetails, OpenServerFilterPanelOnStartup);
             ShowDisplaySettingsUnsavedHint = false;
-            // Language and region don't take effect until the next process start, but Done
-            // still persists them — otherwise the user would have to click the restart hint
-            // to save at all, which is surprising compared to how Theme / Backdrop behave.
+            // Persisted here too, although they apply only after a restart: saving shouldn't
+            // depend on clicking the restart hint.
             s.Language = LanguageHelper.TagAt(SelectedLanguageIndex);
             s.RoutingRegion = SelectedRegionCode;
             await _settings.SaveSettingsAsync(s);
@@ -555,8 +523,7 @@ namespace XrayUI.ViewModels
             _displaySettingsBaseline = (ShowLatencyInDetails, ShowAiUnlockInDetails, ShowGroupInDetails, OpenServerFilterPanelOnStartup);
         }
 
-        /// <summary>Shows the persisted autostart state. Internal write — displaying what
-        /// was saved must not re-register the task.</summary>
+        /// <summary>Shows the persisted autostart state without re-registering the task.</summary>
         public void LoadStartup(AppSettings settings) => SetStartupInternal(() =>
         {
             IsStartupEnabled = settings.IsStartupEnabled;
@@ -566,8 +533,7 @@ namespace XrayUI.ViewModels
 
         public void LoadLanguage(AppSettings settings)
         {
-            // Assign through the field to bypass the setter's InfoBar side effect, then
-            // record this as the baseline so divergence-from-baseline drives the hint.
+            // Suppressed: this sets the baseline the restart hint is measured against.
             var index = LanguageHelper.IndexOf(settings.Language);
             _suppressLanguageRestartHint = true;
             SelectedLanguageIndex = index;
@@ -577,8 +543,6 @@ namespace XrayUI.ViewModels
 
         public void LoadRegion(AppSettings settings)
         {
-            // Mirror LoadLanguage: assign suppressed, then record the baseline so the restart
-            // hint tracks divergence-from-baseline rather than "user touched the dropdown".
             var index = Array.IndexOf(RegionCodes, settings.RoutingRegion);
             if (index < 0) index = 0;
             _suppressRegionRestartHint = true;

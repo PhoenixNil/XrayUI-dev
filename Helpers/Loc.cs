@@ -3,11 +3,9 @@ using Microsoft.Windows.ApplicationModel.Resources;
 namespace XrayUI.Helpers;
 
 /// <summary>
-/// Thin wrapper over WinAppSDK's <see cref="ResourceLoader"/>. The default
-/// constructor resolves to the "Resources" resource map (which maps to
-/// <c>Strings/{lang}/Resources.resw</c>). Cached once at static init; values
-/// are frozen at the locale active when this class is first touched, so any
-/// language change requires a process restart.
+/// Wraps WinAppSDK's <see cref="ResourceLoader"/> over <c>Strings/{lang}/Resources.resw</c>. The
+/// loader is frozen at the locale active when this class is first touched, so changing the
+/// language takes a process restart.
 /// </summary>
 public static class Loc
 {

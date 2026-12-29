@@ -14,7 +14,6 @@ namespace XrayUI.ViewModels
         /// template reads it on every row realization.</summary>
         public static string UnavailableText { get; } = L.TrayPanel_NodeUnavailable;
 
-        /// <summary>The entry this row stands for, to act on when it is picked.</summary>
         public ServerEntry Server { get; } = server;
 
         public string Name => Server.Name;
@@ -33,7 +32,6 @@ namespace XrayUI.ViewModels
 
         public Visibility FavoriteVisibility => Server.IsFavorite ? Visibility.Visible : Visibility.Collapsed;
 
-        /// <summary>The node carrying the live connection.</summary>
         public Visibility RunningVisibility => isRunning ? Visibility.Visible : Visibility.Collapsed;
 
         // Leave room for the 8 DIP connection dot and its 12 DIP gap.

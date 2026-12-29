@@ -9,9 +9,8 @@ namespace XrayUI.Views
     {
         public ServerDetailViewModel ViewModel { get; set; } = null!;
 
-        // The three AI service Borders share this handler. Without a guard, each Border's
-        // Loaded fire would re-add AIShadowCastGrid to all three Shadows — three Borders ×
-        // three receivers = nine entries, with duplicates causing wasted compositor work.
+        // The three AI service Borders share one Loaded handler. Without the guard each would add
+        // AIShadowCastGrid to all three shadows again, which is wasted compositor work.
         private bool _shadowsWired;
 
         public ServerDetailControl()
@@ -35,10 +34,8 @@ namespace XrayUI.Views
             SetTooltipAndName(CopyShareLinkButton, L.ServerDetail_CopyShareLink);
         }
 
-        // The group subtitle is ~19px tall, so hiding it would leave the card that much shorter and
-        // strand dead space at the bottom of the pane. The gap above the AI section absorbs it:
-        // 16px here restores the pre-group spacing exactly (the 12 + 2 + 12 this section used to
-        // carry before it was tightened to make room for the subtitle).
+        // The group subtitle is ~19px tall; hidden, it would leave that much dead space at the bottom
+        // of the pane, so the gap above the AI section absorbs it. The 16px is hand-tuned on purpose.
         public static Thickness AiSectionMargin(Visibility groupVisibility)
             => groupVisibility == Visibility.Visible
                 ? new Thickness(0)

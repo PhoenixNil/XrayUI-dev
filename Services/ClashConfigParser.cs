@@ -8,25 +8,19 @@ using YamlDotNet.RepresentationModel;
 namespace XrayUI.Services
 {
     /// <summary>
-    /// Parses the <c>proxies:</c> section of a Clash / Clash.Meta YAML config into
-    /// <see cref="ServerEntry"/> instances. Field conventions mirror <see cref="NodeLinkParser"/>
-    /// so an imported node is indistinguishable from a link-imported one downstream
-    /// (<see cref="XrayConfigBuilder"/> etc.).
+    /// Parses the <c>proxies:</c> section of a Clash / Clash.Meta config, with the same field
+    /// conventions as <see cref="NodeLinkParser"/>. Node-only by design: rules and proxy-groups are
+    /// ignored. Protocols the core can't run (tuic, hysteria v1, ssr, snell, …) count as skipped, and
+    /// so does http, which import deliberately leaves out.
     ///
-    /// Routing rules and proxy-groups are ignored by design — this is node-only import.
-    /// Only protocols the Xray core supports are mapped (ss / vmess / vless / trojan /
-    /// hysteria2 / anytls / socks5 / wireguard); everything else (tuic, hysteria v1, ssr, snell, …)
-    /// is counted as skipped, and so is http, which import deliberately leaves out.
-    ///
-    /// AOT-safe: uses YamlDotNet's reflection-free <see cref="YamlStream"/> DOM, never the
-    /// reflection-based <c>Deserializer</c>.
+    /// Uses YamlDotNet's <see cref="YamlStream"/> DOM, never the reflection-based
+    /// <c>Deserializer</c>, which AOT rules out.
     /// </summary>
     public static class ClashConfigParser
     {
         /// <summary>
-        /// Parses <paramref name="yamlText"/>. Throws on invalid YAML (the caller surfaces it
-        /// as an import error). A valid document with no <c>proxies:</c> sequence yields an
-        /// empty result rather than throwing.
+        /// Throws on invalid YAML; the caller surfaces it as an import error. A valid document without
+        /// a <c>proxies:</c> sequence yields an empty result.
         /// </summary>
         public static ClashParseResult Parse(string yamlText)
         {
@@ -153,7 +147,6 @@ namespace XrayUI.Services
                 Sni           = Str(p, "servername", Str(p, "sni")),
                 Fingerprint   = Str(p, "client-fingerprint"),
                 AllowInsecure = Bool(p, "skip-cert-verify"),
-                // REALITY authenticates by public key and has no tlsSettings to pin in.
                 PinnedPeerCertSha256 = security == "tls" ? CertPin(p) : string.Empty,
                 PublicKey     = publicKey,
                 ShortId       = Str(reality, "short-id"),
@@ -220,12 +213,9 @@ namespace XrayUI.Services
             return finalmask;
         }
 
-        // anytls is TCP-only — Clash Meta gives it no `network`/transport field, so unlike
-        // vmess/vless/trojan there is no ws/grpc to resolve. mihomo's anytls has no reality-opts,
-        // so a Clash anytls row is always plain TLS (REALITY on anytls exists only in the
-        // share-link form NodeLinkParser handles). The wrapper blocks (shadow-tls-opts /
-        // restls-opts / jls-opts) have no Xray dialer and the node cannot connect without them,
-        // so those rows skip, like ss rows with a plugin.
+        // A Clash anytls row is always TCP under plain TLS: it has no transport field, and mihomo
+        // gives it no reality-opts. Rows wrapped in shadow-tls, restls or jls are skipped, like ss
+        // rows with a plugin: Xray has no dialer for those and the node can't connect without them.
         private static ServerEntry? MapAnyTls(YamlMappingNode p)
         {
             if (Child(p, "shadow-tls-opts") is not null
@@ -303,11 +293,9 @@ namespace XrayUI.Services
                     yield return v;
         }
 
-        // Resolves the transport into the (network, path, wsHost) triple XrayConfigBuilder
-        // consumes. Returns null for network types XrayConfigBuilder can't build streamSettings
-        // for (h2/http/kcp/quic/…) so the caller skips the node rather than importing an
-        // unconnectable one. Note grpc's service name lives in grpc-opts (not ws-opts) and, like
-        // ws's path, is carried on ServerEntry.Path (see XrayConfigBuilder.BuildStreamSettings).
+        // Null for networks XrayConfigBuilder can't build (h2/http/kcp/quic/…), so the caller skips
+        // the node instead of importing one that can't connect. grpc's service name travels in
+        // ServerEntry.Path, like ws's path.
         private static (string network, string path, string wsHost)? Transport(YamlMappingNode p) =>
             Str(p, "network", "tcp").ToLowerInvariant() switch
             {

@@ -26,10 +26,9 @@
                    FontWeight="SemiBold"
                    Margin="0,0,0,12" />
 
-        <!-- ScrollView, not StackPanel: a StackPanel measures its child with infinite height, so
-             the card was silently clipped from the bottom whenever it outgrew the row instead of
-             becoming scrollable. No bottom padding — the control panel below brings its own
-             breathing room, and every pixel here is one the card can't use. -->
+        <!-- ScrollView, not StackPanel, which measures its child with infinite height and so clips
+             the card instead of letting it scroll. No bottom padding: the control panel below
+             brings its own. -->
         <ScrollView Grid.Row="1"
                     Padding="0,0,12,0">
 
@@ -45,11 +44,9 @@
                     <StackPanel Orientation="Vertical"
                                 Spacing="12">
 
-                        <!-- Card header. The node name is the card's title, not a labelled field —
-                             a 16px SemiBold string at the top of the card needs no "名称" telling
-                             you what it is, and dropping that label is what lets the group sit
-                             underneath as a subtitle without adding a row to the table below.
-                             Right margin keeps long names clear of the copy button. -->
+                        <!-- The node name is the card's title rather than a labelled field, with the
+                             group as its subtitle. Right margin keeps long names clear of the copy
+                             button. -->
                         <StackPanel Spacing="4"
                                     Margin="0,0,40,0">
                             <TextBlock FontSize="16"
@@ -62,9 +59,8 @@
                                      FontSize="14"
                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </TextBlock>
-                            <!-- Grid, not a horizontal StackPanel: a StackPanel measures children
-                                 with unbounded width, so the link's TextTrimming would never fire
-                                 and a long subscription name would just run off the card. -->
+                            <!-- Grid, not a horizontal StackPanel, whose unbounded width would keep the
+                                 link's TextTrimming from ever firing. -->
                             <Grid ColumnSpacing="6"
                                   ColumnDefinitions="Auto,*"
                                   Visibility="{x:Bind ViewModel.GroupVisibility, Mode=OneWay}">
@@ -167,9 +163,8 @@
 
                         </Grid>
 
-                        <!-- AI service check area. Spacing is 0 with the gap carried on the label
-                             instead: AIShadowCastGrid is a zero-height shadow receiver, and under
-                             a uniform Spacing it still claimed a full gap for nothing. -->
+                        <!-- AI service check area. The gap sits on the label instead of Spacing, which
+                             would leave one for AIShadowCastGrid too, a zero-height shadow receiver. -->
                         <StackPanel Margin="{x:Bind views:ServerDetailControl.AiSectionMargin(ViewModel.GroupVisibility), Mode=OneWay}"
                                     Visibility="{x:Bind ViewModel.AiUnlockVisibility, Mode=OneWay}">
                             <Grid x:Name="AIShadowCastGrid" />

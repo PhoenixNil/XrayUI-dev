@@ -6,9 +6,8 @@ namespace XrayUI.Helpers
     public static class LoopbackPort
     {
         /// <summary>
-        /// Asks the OS for a free loopback TCP port by binding to port 0 and reading the assigned
-        /// port back. There is a tiny race between releasing it here and xray binding it, but it is
-        /// the standard ephemeral-port allocation trick.
+        /// A free loopback TCP port, picked by the OS (bind to port 0). Something else could still take
+        /// it before xray binds it; that race is tiny and accepted.
         /// </summary>
         public static int PickFree()
         {

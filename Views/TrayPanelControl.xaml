@@ -9,9 +9,8 @@
              xmlns:vm="using:XrayUI.ViewModels"
              mc:Ignorable="d">
 
-    <!-- The default hover fill lightens, which vanishes on the light acrylic; light mode darkens
-         instead, like the subtle buttons of Windows' own flyouts. Dark keeps the default. Shared
-         by every transparent button in the panel. -->
+    <!-- The default hover fill lightens, which vanishes on the light acrylic, so light mode darkens
+         instead, as the Windows flyouts do. Shared by the panel's transparent buttons. -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
@@ -43,8 +42,7 @@
               RowSpacing="12"
               Visibility="{x:Bind ViewModel.IsNodePickerOpen, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
 
-            <!-- Header: the tray icon's own blue/green picture, then start or stop, the main window
-                 and quit. -->
+            <!-- Header: the tray icon's picture, then start/stop, the main window and quit. -->
             <Grid ColumnDefinitions="Auto,*,Auto"
                   ColumnSpacing="8">
                 <Image Width="20"
@@ -71,11 +69,9 @@
                             <SolidColorBrush x:Key="ConnectionStroke" Color="{ThemeResource TextFillColorPrimary}" />
                             <SolidColorBrush x:Key="ConnectionFill" Color="Transparent" />
                         </Button.Resources>
-                        <!-- Drawn on a 24-unit grid and scaled to 15. Idle, play is a 1.4-unit outline,
-                             about the 0.8 DIP of the neighbouring icons. Connected, stop is a solid red
-                             square like the Snipping Tool's: a thick stroke in the fill colour rounds its
-                             corners. Play and stop are both four points, so a storyboard can move each
-                             point from one shape to the other. -->
+                        <!-- Drawn on a 24-unit grid and scaled to 15. Idle, play is an outline as thin as
+                             the neighbouring icons; connected, stop is a solid square whose thick stroke
+                             rounds its corners. Both are four points, so a storyboard can morph them. -->
                         <Viewbox Width="15"
                                  Height="15"
                                  IsHitTestVisible="False">
@@ -125,10 +121,9 @@
                 </StackPanel>
             </Grid>
 
-            <!-- The node block opens the node list. The button reaches past the text by its padding
-                 and its negative margin takes that back, so the text sits where it did and only the
-                 hover fill spreads. Its foreground reaches only the chevron, which brightens on hover
-                 and greys out while a switch runs; the text keeps its own colours. -->
+            <!-- Opens the node list. The negative margin takes back the padding, so the text stays in
+                 line and only the hover fill spreads. The foreground is the chevron's; the text sets
+                 its own colours. -->
             <Button x:Name="NodeButton"
                     Grid.Row="1"
                     AutomationProperties.AutomationId="TrayPanelNodeButton"
@@ -140,16 +135,14 @@
                     Background="Transparent"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Command="{x:Bind ViewModel.OpenNodePickerCommand}">
-                <!-- The node's name across the whole width but the chevron's, so a long one is cut at
-                     the same place whatever state text sits below it. Underneath: its protocol in the
-                     protocol's colour, with the state level with it on the right. -->
+                <!-- Name over the full width but the chevron's, so a long one is cut at the same place
+                     whatever state text sits below it. Underneath: protocol left, state right. -->
                 <Grid ColumnDefinitions="*,Auto"
                       RowDefinitions="Auto,Auto"
                       ColumnSpacing="16"
                       RowSpacing="2">
-                    <!-- Left-aligned, so the chevron follows a short name and a long one is cut
-                         before it. One line whatever the name: the style wraps by default, and a
-                         second line would change the panel's height whenever the node does. -->
+                    <!-- Left-aligned, so the chevron follows a short name. Always one line: a second
+                         would change the panel's height whenever the node does. -->
                     <Grid Grid.ColumnSpan="2"
                           HorizontalAlignment="Left"
                           ColumnDefinitions="*,Auto"
@@ -203,8 +196,8 @@
                                       VerticalAlignment="Center"
                                       IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
                                       Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <!-- Held to the 16 DIP line of the caption beside it, so this row is no taller than
-                             the protocol line was. -->
+                        <!-- Held to the 16 DIP line of the caption beside it, so the row stays that
+                             tall. -->
                         <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
                                    VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
@@ -238,9 +231,8 @@
                               CommandParameter="global" />
             </Grid>
 
-            <!-- Proxy switches, side by side. Each ToggleSwitch cancels the template's fixed 12px
-                 trailing spacer so the pills align flush with their column edges, keeping "System
-                 Proxy" roomy in English. -->
+            <!-- Proxy switches, side by side. Each cancels the ToggleSwitch template's fixed 12px
+                 trailing spacer, so the pills sit flush with their column edges. -->
             <Grid Grid.Row="3"
                   ColumnDefinitions="*,*"
                   ColumnSpacing="16">
@@ -285,11 +277,9 @@
             </Grid>
         </Grid>
 
-        <!-- The node list, in place of the overview. Built only while open, so a panel opened for
-             its switches never creates it. Laid out after the Windows Wi-Fi flyout: a 48 DIP header
-             with the back glyph centred 24 in from the corner and the title from 50, then the rows
-             running nearly edge to edge. In a list long enough to search, typing anywhere in it
-             starts the search. -->
+        <!-- The node list, in place of the overview. Built only while open. Laid out after the
+             Windows Wi-Fi flyout; typing anywhere in a list long enough to search starts the
+             search. -->
         <Grid x:Name="NodePickerPanel"
               x:Load="{x:Bind ViewModel.IsNodePickerOpen, Mode=OneWay}"
               Padding="0,8"
@@ -297,10 +287,9 @@
               RowSpacing="8"
               CharacterReceived="OnPickerCharacterReceived">
 
-            <!-- Back on the left. On the right, for a list long enough to scroll, a search button
-                 whose glyph sits 24 in from that edge as the back glyph does from its own. The search
-                 box opens over the title and the button, so the header keeps its height and the list
-                 below never moves; its right edge lines up with the rows' text. -->
+            <!-- Back on the left, search on the right for a list long enough to scroll. The search box
+                 opens over the title and the button, so the header keeps its height and the list
+                 below never moves. -->
             <Grid Margin="8,0"
                   ColumnDefinitions="Auto,*,Auto"
                   ColumnSpacing="10">
@@ -343,11 +332,9 @@
             </Grid>
 
             <Grid x:Name="NodeListArea" Grid.Row="1">
-                <!-- The full width of the panel: an item draws its fill 4 inside its edges, as the
-                     Wi-Fi flyout's rows sit 4 inside its edges, and the rows' padding puts the text 16
-                     in, level with the search box. The node the overview shows is the selection, drawn
-                     the list's own way with the accent pill; arrow keys move focus but not the
-                     selection, so the pill stays on that node until one is picked. -->
+                <!-- The selection is the node the overview shows, drawn with the accent pill. Arrow
+                     keys move focus but not the selection, so the pill stays until a node is
+                     picked. -->
                 <ListView x:Name="NodeList"
                           AutomationProperties.AutomationId="TrayPanelNodeList"
                           MaxHeight="{x:Bind views:TrayPanelControl.NodeListHeight(ViewModel.PickerVisibleRows), Mode=OneWay}"
@@ -382,10 +369,9 @@
                                   RowDefinitions="Auto,Auto"
                                   ColumnSpacing="12"
                                   RowSpacing="2">
-                                <!-- Type as in the main window's server list: the name 16 SemiBold, the
-                                     protocol 13 and the latency 13.5, both SemiBold. The name runs across
-                                     both columns so the latency below doesn't narrow it; left-aligned, so
-                                     the star follows a short name and a long one is cut before it. -->
+                                <!-- Type as in the main window's server list. The name spans both columns
+                                     so the latency below doesn't narrow it; left-aligned, so the star
+                                     follows it. -->
                                 <Grid Grid.ColumnSpan="2"
                                       Margin="{x:Bind NameMargin, Mode=OneTime}"
                                       HorizontalAlignment="Left"

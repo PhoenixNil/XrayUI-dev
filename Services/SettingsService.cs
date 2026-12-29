@@ -35,23 +35,17 @@ namespace XrayUI.Services
             Directory.CreateDirectory(DataDir);
         }
 
-        /// <summary>Drop the in-memory cache so the next LoadSettingsAsync re-reads the file.
-        /// Used when an external process (e.g. the user's text editor) may have modified
-        /// settings.json on disk.</summary>
+        /// <summary>Makes the next load re-read the file, which may have been edited outside the
+        /// app.</summary>
         public void InvalidateCache() => _cachedSettings = null;
 
-        /// <summary>Invalidate the cache and reload from disk in one call.</summary>
         public async Task<AppSettings> ReloadAsync()
         {
             InvalidateCache();
             return await LoadSettingsAsync().ConfigureAwait(false);
         }
 
-        /// <summary>
-        /// Drop the cache and shell-open settings.json in the user's default .json editor.
-        /// Cache is dropped first so subsequent reads pick up whatever the editor writes.
-        /// Throws if the OS reports no association for .json.
-        /// </summary>
+        /// <summary>Throws if the OS has no association for .json.</summary>
         public void OpenInExternalEditor()
         {
             InvalidateCache();
@@ -140,9 +134,7 @@ namespace XrayUI.Services
 
                 _cachedSettings = loaded;
 
-                // One-time migration: settings.json written before XrayLogLevel existed only has
-                // the legacy VerboseXrayLog bool. Populate the new field so every other reader
-                // can trust it's non-null instead of re-deriving the fallback on every read.
+                // Files from before XrayLogLevel existed only have the legacy VerboseXrayLog bool.
                 _cachedSettings.XrayLogLevel ??= _cachedSettings.VerboseXrayLog ? XrayLogLevel.Info : XrayLogLevel.Warning;
 
                 return _cachedSettings;
@@ -150,18 +142,16 @@ namespace XrayUI.Services
             catch (Exception ex)
             {
                 Debug.WriteLine($"[SettingsService] Failed to load settings: {ex.Message}");
-                // Deliberately not cached: the next call retries the file, so a hand-repair takes
-                // effect without a restart. The instance is stamped so SaveSettingsAsync refuses
-                // it no matter how much later the caller gets around to saving.
+                // Not cached, so a repaired file takes effect without a restart. The stamp makes
+                // SaveSettingsAsync refuse this instance however late it is saved.
                 return new AppSettings { IsFailedLoadFallback = true };
             }
         }
 
         /// <summary>
-        /// First-run default for <see cref="AppSettings.RoutingRegion"/>. Deliberately narrow:
-        /// only an explicit RU/IR Windows home region deviates from "cn" — geosite ships domestic
-        /// lists for cn/ru/ir only, and system locale/region is a weak signal for everyone else
-        /// (many zh users run en-US Windows or set region to US on VPS/VMs).
+        /// First-run default for <see cref="AppSettings.RoutingRegion"/>. Only an explicit RU or IR
+        /// home region deviates from "cn": geosite ships domestic lists for those three only, and the
+        /// region is a weak signal otherwise (many zh users run en-US Windows or a US-region VPS).
         /// </summary>
         private static string InferDefaultRoutingRegion()
         {
@@ -179,25 +169,21 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Persists <paramref name="settings"/>. Returns false — without writing — when the
-        /// instance came from a failed load (see <see cref="AppSettings.IsFailedLoadFallback"/>),
-        /// or after a factory reset (see <see cref="ResetToDefaultsAsync"/>); callers that report
-        /// success to the user, or act on the save having happened, must check it. Throws on I/O
-        /// failure, as before.
+        /// Returns false, without writing, for an instance from a failed load
+        /// (<see cref="AppSettings.IsFailedLoadFallback"/>) or after a factory reset
+        /// (<see cref="ResetToDefaultsAsync"/>). Callers that report success, or act on it, must
+        /// check. Throws on I/O failure.
         /// </summary>
         public async Task<bool> SaveSettingsAsync(AppSettings settings)
         {
             if (settings.IsFailedLoadFallback)
             {
-                // Defaults handed out for an unreadable settings.json: writing them back is the
-                // data loss, not the fix. Why the check rides the instance rather than a flag on
-                // this service is argued in full on AppSettings.IsFailedLoadFallback.
                 Debug.WriteLine("[SettingsService] Save refused: settings came from a failed load.");
                 return false;
             }
 
-            // Serialized before the gate so it still happens on the caller's thread, as before:
-            // the instance is live state the UI thread keeps mutating.
+            // Serialized before the gate, so on the caller's thread: the UI thread keeps mutating
+            // this instance.
             var json = JsonSerializer.Serialize(settings, AppJsonSerializerContext.Readable<AppSettings>());
             await _writeGate.WaitAsync().ConfigureAwait(false);
             try

@@ -18,8 +18,6 @@ namespace XrayUI.Views
             ToolTipService.SetToolTip(PersonalizeButton, L.ControlPanel_Personalize);
         }
 
-        // Called by MainWindow after ViewModel is assigned (via x:Bind the property is set before Loaded)
-        // We wire the event in the Loaded handler to be safe.
         private void UserControl_Loaded(object sender, RoutedEventArgs e)
         {
             ViewModel.ShowLogsRequested         += OnShowLogsRequested;

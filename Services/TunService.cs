@@ -11,16 +11,14 @@ using XrayUI.Helpers;
 namespace XrayUI.Services;
 
 /// <summary>
-/// TUN mode service.
-/// Currently mainly handles wintun.dll detection and fallback route cleanup:
-/// xray adds routes itself at startup with elevated permissions through autoSystemRoutingTable,
-/// so this only acts as a fallback for clearing stale routes after an abnormal xray exit.
+/// TUN support around the core: the wintun.dll check, the physical interface helper cores bind
+/// to, and a fallback route cleanup. xray adds and removes its own routes
+/// (autoSystemRoutingTable); the cleanup is for abnormal exits.
 /// </summary>
 public class TunService(Action<string>? log = null)
 {
     private const string TunInterfaceName = XrayConfigConstants.TunInterfaceName;
 
-    /// <summary>Checks whether wintun.dll exists.</summary>
     public bool IsWintunAvailable()
     {
         var wintunPath = GetExpectedWintunPath();
@@ -29,17 +27,13 @@ public class TunService(Action<string>? log = null)
         return exists;
     }
 
-    /// <summary>Gets the expected wintun.dll path for error messages.</summary>
     public string GetExpectedWintunPath() => Path.Combine(AppContext.BaseDirectory, "Assets", "engine", "wintun.dll");
 
     /// <summary>
-    /// Resolves the interface that helper cores must bind to while TUN owns the default route.
-    /// An explicitly configured interface wins when it still exists, is up and is not the TUN
-    /// adapter itself; a stale name falls back to automatic selection instead of pinning every
-    /// outbound to a dead adapter. In automatic mode, choose an active non-TUN interface with a
-    /// real default gateway; virtual host-only adapters normally have none and are therefore
-    /// ignored. Returning <see langword="null"/> preserves the old process-routing fallback when
-    /// Windows exposes no usable interface.
+    /// The physical interface helper cores must bind to while TUN owns the default route. The
+    /// configured one wins while it exists, is up and is not the TUN adapter itself. Otherwise an
+    /// active non-TUN interface with a real default gateway, which virtual host-only adapters
+    /// normally lack. Null when there is none: the process-routing rule is then the only cover.
     /// </summary>
     public string? ResolveOutboundInterface(string? configuredInterface)
     {
@@ -127,13 +121,10 @@ public class TunService(Action<string>? log = null)
             gateway.Address.AddressFamily == AddressFamily.InterNetwork
             && !gateway.Address.Equals(IPAddress.Any));
 
-    /// <summary>Best-effort LAN-facing IPv4 address for display in the edit-port dialog's LAN
-    /// sharing UI (not for outbound pinning — see <see cref="ResolveOutboundInterface"/> for that).
-    /// Reuses the same adapter filter (<see cref="IsTunLikeInterface"/>, <see cref="HasIPv4Gateway"/>)
-    /// so "what counts as a real LAN adapter" stays defined in one place. Prefers an adapter with a
-    /// real IPv4 gateway; a single gateway-less adapter is still accepted since it can be a valid
-    /// isolated LAN, but with several such adapters there is no reliable way to distinguish the
-    /// physical network from Hyper-V/VM host-only switches, so none is returned.</summary>
+    /// <summary>Best-effort LAN IPv4 address to display in the edit-port dialog; not for pinning,
+    /// see <see cref="ResolveOutboundInterface"/>. Prefers an adapter with an IPv4 gateway. A single
+    /// gateway-less one is accepted, since it can be an isolated LAN; several can't be told apart
+    /// from Hyper-V/VM host-only switches, so none is returned.</summary>
     internal static string? GetLanDisplayAddress()
     {
         try
@@ -184,12 +175,9 @@ public class TunService(Action<string>? log = null)
     }
 
     /// <summary>
-    /// Best-effort reset of stale DNS server entries that Windows can persist on the
-    /// xray-tun adapter between runs. Done in-process through IP Helper; netsh (~115ms per
-    /// command) is only the fallback when that is unavailable. Safe to call when the adapter
-    /// doesn't exist — the usual case before xray has started — there is nothing to reset.
-    /// Skipped silently when not elevated: a DNS reset isn't worth a UAC prompt, and
-    /// the cleanup-path callers already pay UAC via <see cref="CleanupTunRoutes"/>.
+    /// Resets DNS servers Windows kept on the xray-tun adapter from an earlier run; no adapter means
+    /// nothing to reset. In-process, with netsh as the fallback. Skipped when not elevated: it isn't
+    /// worth a UAC prompt, and <see cref="CleanupTunRoutes"/> resets DNS too.
     /// </summary>
     public void ResetTunDnsServers()
     {
@@ -220,12 +208,10 @@ public class TunService(Action<string>? log = null)
     ];
 
     /// <summary>
-    /// Fallback cleanup: xray removes its own routes on normal exit, so this is only used
-    /// after an abnormal xray exit or when routes remain after exit. Removes the 0.0.0.0/0
-    /// fallback route plus the direct route to the server, and resets any stale DNS entries
-    /// on the xray-tun adapter. Elevated, this runs in-process through IP Helper; the netsh /
-    /// route.exe batch — one elevated cmd, so the user sees at most one UAC — is kept for the
-    /// unelevated path and as the fallback when the in-process pass reports a failure.
+    /// For an abnormal xray exit, or routes that remain after a normal one: removes the default
+    /// routes on xray-tun and the direct route to the server, and resets the adapter's DNS.
+    /// In-process when elevated; otherwise, or if that fails, one elevated netsh / route.exe batch,
+    /// so the user sees at most one UAC prompt.
     /// </summary>
     public void CleanupTunRoutes(string? serverAddress)
     {
@@ -242,8 +228,7 @@ public class TunService(Action<string>? log = null)
 
             List<string> batch =
             [
-                // 0.0.0.0/0 is what current xray adds; the /1 split-routes are residue
-                // from earlier routing schemes that may still be lying around.
+                // 0.0.0.0/0 is what xray adds; the /1 split-routes are residue from earlier schemes.
                 $"netsh interface ipv4 delete route {XrayConfigConstants.TunAutoRouteV4} \"{TunInterfaceName}\" store=active",
                 $"netsh interface ipv4 delete route 0.0.0.0/1 \"{TunInterfaceName}\" store=active",
                 $"netsh interface ipv4 delete route 128.0.0.0/1 \"{TunInterfaceName}\" store=active",
@@ -280,12 +265,10 @@ public class TunService(Action<string>? log = null)
     private static readonly string[] LegacyDnsServers = ["223.5.5.5", "119.29.29.29"];
 
     /// <summary>
-    /// The in-process twin of the batch in <see cref="CleanupTunRoutes"/>, deleting the same
-    /// routes. The default routes xray adds are removed on xray-tun only — the physical adapter's
-    /// own 0.0.0.0/0 must survive — while the /1 split routes, the server /32 and the legacy
-    /// resolver /32s are removed on any interface, as the batch's route.exe lines do (its
-    /// xray-tun-scoped netsh lines for those are a subset). The DNS reset rides along, so a pass
-    /// that returns true leaves the batch nothing to do.
+    /// The in-process twin of the batch in <see cref="CleanupTunRoutes"/>, DNS reset included: true
+    /// leaves the batch nothing to do. The default routes are removed on xray-tun only, because the
+    /// physical adapter's own 0.0.0.0/0 must survive; the /1 split routes, the server /32 and the
+    /// legacy resolver /32s on any interface, as the batch's route.exe lines do.
     /// </summary>
     private static bool TryCleanupTunRoutesInProcess(string? serverAddress, out int deleted)
     {
@@ -336,10 +319,7 @@ public class TunService(Action<string>? log = null)
         return true;
     }
 
-    /// <summary>
-    /// Retains a synchronous entry point for shutdown cleanup. Interactive callers already
-    /// run this on a worker thread. The runner never captures the UI synchronization context.
-    /// </summary>
+    /// <summary>Synchronous for the shutdown path; interactive callers use a worker thread.</summary>
     private bool RunElevatedBatch(IReadOnlyList<string> commandLines)
         => TunCommandRunner.Run(commandLines, !AdminHelper.IsAdministrator(), WriteLog);
 

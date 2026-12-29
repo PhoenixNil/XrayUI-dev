@@ -125,11 +125,10 @@ namespace XrayUI.Views
                 DispatcherQueuePriority.Low,
                 () =>
                 {
-                    // Startup can restore the selection before the virtualized list has
-                    // completed its first layout pass (more likely with Native AOT's
-                    // faster startup), where ScrollIntoView silently no-ops. Bail without
-                    // consuming the one-time scroll until the control is loaded and the
-                    // current item is known — the next Loaded/SelectionChanged retries.
+                    // Startup can restore the selection before the virtualized list has been laid out
+                    // (more likely under Native AOT), and ScrollIntoView then silently does nothing. The
+                    // one-time scroll isn't spent until it can work: the next Loaded/SelectionChanged
+                    // retries.
                     if (_initialScrollDone ||
                         !ServersListView.IsLoaded ||
                         ServersListView.SelectedItem is not { } selectedItem)
@@ -260,15 +259,12 @@ namespace XrayUI.Views
             };
         }
 
-        // Right-click latency-test mode menu pushes the chosen mode into the VM; the toolbar icon
-        // follows automatically via x:Bind on LatencyTestMode (see *IconVisibility below).
         private void TestModeConnectItem_Click(object sender, RoutedEventArgs e)
             => ViewModel.LatencyTestMode = "connect";
 
         private void TestModeRealItem_Click(object sender, RoutedEventArgs e)
             => ViewModel.LatencyTestMode = "real";
 
-        // Toolbar icon visibility derived from the latency-test mode (bound from XAML).
         public static Visibility ConnectModeIconVisibility(string mode)
             => mode == "real" ? Visibility.Collapsed : Visibility.Visible;
 

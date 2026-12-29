@@ -52,19 +52,15 @@ namespace XrayUI.ViewModels
         /// list leads with them.</summary>
         public IReadOnlyList<string> RecentServerIds => _jumpList.RecentServerIds;
 
-        // Tray icon tooltip. Uses (IsRunning || IsReapplying) so it stays in the "running"
-        // form across a node switch — IsReapplying brackets the stop→start gap (the same
-        // masking StatusText relies on), so the tray text never flickers to "idle" mid-switch.
+        // IsReapplying covers the stop→start gap of a node switch, so the text never flickers to
+        // "idle" mid-switch.
         public string TrayTooltip =>
             (ControlPanel.IsRunning || ControlPanel.IsReapplying)
                 ? Loc.Format("Tray_TooltipRunning", ActiveServerName)
                 : L.Tray_TooltipIdle;
 
-        // True while the tray + taskbar icon should show the "connected" (green-dot) variant.
-        // Mirrors TrayTooltip's condition exactly so icon and tooltip flip together — including
-        // staying "running" across a node switch (IsReapplying brackets the stop→start gap).
-        // Read by MainWindow inside the TrayTooltip PropertyChanged handler, so it does not need
-        // to raise its own change notification.
+        // Same condition as TrayTooltip, so icon and tooltip flip together. MainWindow reads it when
+        // TrayTooltip changes; it raises no notification of its own.
         public bool TrayShowsRunning => ControlPanel.IsRunning || ControlPanel.IsReapplying;
 
         public string MiniRoutingMode => ControlPanel.RoutingModeText;
@@ -85,9 +81,7 @@ namespace XrayUI.ViewModels
             _dialogs        = dialogs;
             _startupService = startupService;
             _updateService  = updateService;
-            // MainViewModel is constructed on the UI thread (in MainWindow ctor before
-            // InitializeComponent), so capturing the dispatcher here is safe and avoids
-            // depending on Application.Current later from a background thread.
+            // MainWindow's constructor runs on the UI thread, so this is the UI dispatcher.
             _uiDispatcher   = DispatcherQueue.GetForCurrentThread();
             var latencyProbe = new LatencyProbeService(
                 new TcpConnectProbeService(),
@@ -103,7 +97,6 @@ namespace XrayUI.ViewModels
                 dialogs, settings, xray, tunService, updateService, new ConfigProfileStore());
             Personalize  = new PersonalizeViewModel(dialogs, settings, startupService);
 
-            // Wire ControlPanel so it knows the current selected server
             ControlPanel.GetSelectedServer = () => ServerList.SelectedServer;
             ControlPanel.GetAllServers = () => ServerList.Servers;
             ControlPanel.CanStartSelectedServer = () => ServerList.CanRunSelectedServer;
@@ -113,18 +106,11 @@ namespace XrayUI.ViewModels
             ServerDetail.GetActiveLocalProxyPort = () => ControlPanel.ActiveLocalProxyPort;
             ServerDetail.ResolveGroupName = ServerList.GetGroupDisplayName;
             ServerDetail.OpenSubscriptions = ServerList.OpenSubscriptionsOnManagePageAsync;
-            // A subscription rename/delete changes the detail pane's group label without touching
-            // the selected node, so property notifications on ServerEntry can't cover it.
             ServerList.GroupNamesChanged += ServerDetail.RefreshGroupName;
             ServerList.RequestSwitchToSelectedServer = ControlPanel.SwitchToSelectedServerAsync;
             Personalize.IsProxyRunning = () => ControlPanel.IsRunning;
             Personalize.GetActiveServerId = () => ControlPanel.ActiveServerId;
-            // Live TUN state for the speed test's egress pin — settings.IsTunMode alone lags
-            // the UI toggle and can survive a crash as a stale true (see IDialogService remarks).
             realLatencyProbe.IsTunActive = () => ControlPanel.IsRunning && ControlPanel.IsTunMode;
-            // Subscription fetches use the core's local proxy whenever it is available:
-            // IsProxyRunning can't tell manual mode (system proxy untouched) from system-proxy
-            // mode, and a direct fetch on a proxy-only link burns the schedule's whole interval.
             ServerListViewModel.GetLocalProxyUrl = () => ControlPanel.ActiveLocalProxyUrl;
 
             ServerList.PropertyChanged   += OnServerListPropertyChanged;
@@ -146,16 +132,13 @@ namespace XrayUI.ViewModels
         {
             await new InitialImportService(_settings).ImportAsync();
 
-            // Load saved server list
             await ServerList.LoadServersAsync();
 
-            // Sync ServerDetail with whatever was selected
             ServerDetail.SelectedServer = ServerList.SelectedServer;
             ClearActiveServerFlags();
             UpdateActiveServer(null);
             ServerList.IsProxyRunning = ControlPanel.IsRunning;
 
-            // Load settings and apply to ControlPanel
             var s = await _settings.LoadSettingsAsync();
             ControlPanel.LocalPort             = s.LocalMixedPort;
             ControlPanel.AllowLanConnections   = s.AllowLanConnections;
@@ -172,10 +155,8 @@ namespace XrayUI.ViewModels
             ServerDetail.ShowGroupInDetails = s.ShowGroupInDetails;
             ServerList.IsFilterPanelOpen = s.OpenServerFilterPanelOnStartup;
 
-            // Show the persisted autostart state immediately and reconcile against the
-            // Task Scheduler off the critical path: the ITaskService::Connect RPC can
-            // take hundreds of ms at logon, and nothing below needs its result — a boot
-            // launch proves the task exists (it started this process).
+            // Show the persisted autostart state now and reconcile off the critical path: the Task
+            // Scheduler's Connect RPC can take hundreds of ms at logon.
             Personalize.LoadStartup(s);
             _ = ReconcileStartupTaskAsync(s, isBootLaunch: launchKind == LaunchKind.Boot);
 
@@ -191,11 +172,10 @@ namespace XrayUI.ViewModels
                 await _settings.SaveSettingsAsync(s);
             }
 
-            // Boot launches (--startup-minimized) follow IsAutoConnect; IsStartupEnabled is
-            // deliberately not consulted: the launch itself proves the task exists, and an
-            // external launcher passing our internal flag is opting into boot semantics.
-            // Hand-opened launches follow their own IsAutoConnectOnOpen. Neither carries
-            // --tun, so both connect in proxy mode without a UAC prompt.
+            // Boot launches follow IsAutoConnect and don't consult IsStartupEnabled: the launch
+            // itself proves the task exists, and an external launcher passing our flag opts into boot
+            // semantics. Hand-opened ones follow IsAutoConnectOnOpen. Neither kind carries --tun, so
+            // both connect in proxy mode without a UAC prompt.
             var autoConnect = launchKind switch
             {
                 LaunchKind.Boot       => s.IsAutoConnect,
@@ -215,10 +195,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Reconciles the persisted autostart flag against the actual Task Scheduler
-        /// task (external state is ground truth). Fire-and-forget from the UI thread:
-        /// the continuation resumes on the dispatcher, so the ControlPanel toggle
-        /// update is thread-safe.
+        /// Reconciles the persisted autostart flag with the actual Task Scheduler task, which wins.
+        /// Starts on the UI thread and resumes there, so it can update the Personalize toggle.
         /// </summary>
         private async Task ReconcileStartupTaskAsync(AppSettings s, bool isBootLaunch)
         {
@@ -227,9 +205,8 @@ namespace XrayUI.ViewModels
                 var persistedAtStart = s.IsStartupEnabled;
                 var externalEnabled = await Task.Run(_startupService.IsStartupEnabled);
 
-                // A boot launch proves the task exists (it started this process), so a
-                // false read here is a transient Task Scheduler failure at logon —
-                // don't flip the toggle off or persist it.
+                // A boot launch proves the task exists, so a false read here is a transient Task
+                // Scheduler failure at logon.
                 if (isBootLaunch && !externalEnabled) return;
 
                 // The user changed the setting (Personalize toggle) while the RPC was in
@@ -259,10 +236,8 @@ namespace XrayUI.ViewModels
             _subscriptionRefreshTimer = timer;
             timer.Start();
 
-            // Check once at startup so a schedule missed while the app was closed is caught up.
-            // Lands immediately on the boot path, where auto-connect has already run above; on a
-            // manual launch the proxy is still down and the sweep declines (see
-            // RefreshDueSubscriptionsAsync) until the connect below wakes it.
+            // Check once now, so a schedule missed while the app was closed is caught up. On a manual
+            // launch the proxy is still down and the sweep declines; connecting wakes it.
             _ = RunSubscriptionRefreshCheckAsync();
         }
 
@@ -272,11 +247,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Fired from three places (startup, the minute timer, and connecting), so calls can overlap;
-        /// re-entrancy is excluded by RefreshDueSubscriptionsAsync, which owns the sweep state. All
-        /// this layer adds is the catch — scheduled refreshes are silent background work, per-entry
-        /// failures are already handled inside the shared batch runner, and anything unexpected must
-        /// stay out of startup and off the UI.
+        /// Called at startup, by the minute timer and on connecting; RefreshDueSubscriptionsAsync
+        /// keeps overlapping calls apart. Scheduled refreshes are silent background work, so anything
+        /// unexpected stops here.
         /// </summary>
         private async Task RunSubscriptionRefreshCheckAsync()
         {
@@ -329,17 +302,13 @@ namespace XrayUI.ViewModels
                     var info = await _updateService.CheckAsync(proxyUrl, CancellationToken.None);
                     if (info is null)
                     {
-                        // Allow one retry path: e.g. direct check failed because the
-                        // user is behind GFW; once xray comes up the recheck in
-                        // OnControlPanelPropertyChanged can try again via SOCKS.
+                        // Allow another try once xray is up: this one may have failed behind the GFW.
                         _updateCheckQueued = false;
                         return;
                     }
 
-                    // Fetch the notes here, off the UI thread, so the confirm dialog opens
-                    // instantly with them already in hand. Best-effort per the
-                    // IUpdateService contract: a failed fetch returns an empty list
-                    // rather than throwing, so it can never cost the notification.
+                    // Fetched here so the confirm dialog opens with the notes in hand. Never throws
+                    // (see IUpdateService), so it can't cost the notification.
                     var notes = await _updateService.FetchChangelogAsync(
                         info, L.Update_ChangelogLanguage, proxyUrl, CancellationToken.None);
 
@@ -464,12 +433,10 @@ namespace XrayUI.ViewModels
                 ServerList.Servers.Clear();
                 await ServerList.LoadServersAsync();
                 ServerDetail.SelectedServer = ServerList.SelectedServer;
-                // Belt-and-suspenders against any old servers.json on disk that still
-                // carries IsActive=true from before ServerEntry.IsActive got JsonIgnore.
+                // Belt and braces against an old servers.json that still carries IsActive=true.
                 ClearActiveServerFlags();
-                // Old _activeServer references a ServerEntry no longer in the list; even if
-                // xray is still running with the old config, the new SelectedServer is not
-                // logically active. Clear so the UI doesn't claim a stale Active state.
+                // _activeServer is no longer in the list. xray may still be running its config, but no
+                // listed node is the active one.
                 UpdateActiveServer(null);
                 ServerList.IsProxyRunning = ControlPanel.IsRunning;
                 OnPropertyChanged(nameof(DisplayedServer));
@@ -530,10 +497,8 @@ namespace XrayUI.ViewModels
                 return;
             }
 
-            // MiniRoutingMode reads RoutingModeText, and a config profile moves that text
-            // without RoutingMode itself changing: ApplyConfigProfileState and the TUN slot
-            // switch raise only the derived property. Listening for RoutingMode alone left the
-            // mini view on Smart/Global while a custom profile was driving the config.
+            // RoutingModeText, not RoutingMode: a config profile changes the text without touching
+            // the mode.
             if (e.PropertyName == nameof(ControlPanelViewModel.RoutingModeText))
             {
                 OnPropertyChanged(nameof(MiniRoutingMode));
@@ -561,9 +526,8 @@ namespace XrayUI.ViewModels
             if (isRunning && !ControlPanel.IsUpdateAvailable)
                 QueueUpdateCheck(ControlPanel.ActiveLocalProxyUrl);
 
-            // Scheduled refreshes stand down while the proxy is down, so connecting is the moment
-            // an overdue subscription becomes fetchable. Without this it would sit until the next
-            // minute tick — a visible lag right after the user connects and opens the list.
+            // Scheduled refreshes wait for the proxy. Without this an overdue one would sit until the
+            // next minute tick.
             if (isRunning)
                 _ = RunSubscriptionRefreshCheckAsync();
         }

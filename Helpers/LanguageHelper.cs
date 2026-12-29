@@ -5,17 +5,10 @@ using Microsoft.Windows.Globalization;
 namespace XrayUI.Helpers
 {
     /// <summary>
-    /// One row in <see cref="LanguageHelper.SupportedLanguages"/>. <c>Tag = null</c>
-    /// means "follow system" (no <c>PrimaryLanguageOverride</c> applied).
-    /// Top-level (not nested) so XAML's <c>x:DataType</c> can reference it directly.
-    ///
-    /// Real language rows pass a fixed <paramref name="displayName"/> endonym
-    /// (the language's name in its own script — "简体中文", "English") so that
-    /// users always see their own language spelled the way they recognize it,
-    /// regardless of the currently-applied UI locale. The "follow system" row is
-    /// the exception: it isn't a language name, it's an action description, so it
-    /// passes a <c>resourceKey</c> and the display string is resolved against the
-    /// current UI locale instead.
+    /// One row of <see cref="LanguageHelper.SupportedLanguages"/>. A language carries a fixed
+    /// endonym ("简体中文", "English"), so users recognise their own whatever the UI locale. The
+    /// "follow system" row (<c>Tag = null</c>) is an action rather than a language, so it takes a
+    /// <c>resourceKey</c> and is localized. Not nested, so XAML's <c>x:DataType</c> can reference it.
     /// </summary>
     public sealed partial class LanguageInfo(string? tag, string displayName, string? resourceKey = null)
     {
@@ -24,37 +17,22 @@ namespace XrayUI.Helpers
     }
 
     /// <summary>
-    /// Drives the WinAppSDK <see cref="ApplicationLanguages.PrimaryLanguageOverride"/>.
-    /// Adding a new language means adding one row to <see cref="SupportedLanguages"/> —
-    /// the UI dropdown, persisted-setting normalization and index lookups all read
-    /// from this single table.
-    ///
-    /// Index 0 is the "follow system" choice (Tag = null): when applied, no override
-    /// is set and WinAppSDK falls back to the OS locale.
+    /// Drives <see cref="ApplicationLanguages.PrimaryLanguageOverride"/>. Adding a language is one
+    /// row in <see cref="SupportedLanguages"/>: the dropdown, the persisted setting and the index
+    /// lookups all read it. Index 0 is "follow system"; null and unknown tags map to it.
     /// </summary>
     public static class LanguageHelper
     {
         public static readonly LanguageInfo[] SupportedLanguages =
         [
-            // Index 0 — "follow system" is an action label, not a language name, so
-            // it must follow the current UI locale (not stay in Chinese forever).
             new(null,    "跟随系统", resourceKey: "Language_FollowSystem"),
             new("zh-CN", "简体中文"),
             new("en-US", "English"),
         ];
 
-        /// <summary>
-        /// Returns the canonical tag if supported. A <c>null</c> return is also the
-        /// signal to skip <see cref="ApplyOverride"/> (i.e. follow system) — that
-        /// mapping is deliberate, not an error case.
-        /// </summary>
+        /// <summary>The canonical tag, or null for "follow system".</summary>
         public static string? Normalize(string? tag) => TagAt(IndexOf(tag));
 
-        /// <summary>
-        /// 0-based index in <see cref="SupportedLanguages"/>. <c>null</c> and unknown
-        /// tags both map to index 0 ("follow system"), keeping the UI dropdown
-        /// truthful when no explicit choice has been persisted.
-        /// </summary>
         public static int IndexOf(string? tag)
         {
             if (string.IsNullOrEmpty(tag)) return 0;
@@ -66,16 +44,14 @@ namespace XrayUI.Helpers
             return 0;
         }
 
-        /// <summary>Tag at the given index. Index 0 ("follow system") returns <c>null</c>.</summary>
         public static string? TagAt(int index)
             => (uint)index < (uint)SupportedLanguages.Length
                 ? SupportedLanguages[index].Tag
                 : null;
 
         /// <summary>
-        /// Applies the WinAppSDK language override. <c>null</c> / unsupported means
-        /// "follow system", which must explicitly clear any previously-persisted
-        /// override. Must be called before any XAML resource resolution.
+        /// "Follow system" is applied too, as an empty override, to clear one persisted earlier. Must
+        /// run before any XAML resource resolution.
         /// </summary>
         public static void ApplyOverride(string? tag)
         {

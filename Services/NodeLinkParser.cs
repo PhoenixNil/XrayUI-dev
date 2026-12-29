@@ -218,10 +218,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// hysteria2's own URI form expresses port hopping as a range or list in the address
-        /// ("host:35000-39000", "host:35000,36000"). System.Uri rejects a non-numeric port
-        /// outright, so parsing the raw link threw and the node vanished at import. Rewrite the
-        /// address down to its first port and hand the range back for the finalmask fold-in.
+        /// hysteria2's own URI form puts port hopping in the address ("host:35000-39000",
+        /// "host:35000,36000"), a port System.Uri rejects outright. Rewrites it to the first port and
+        /// returns the range for the finalmask.
         /// </summary>
         private static (string link, string? portRange) SplitHysteria2PortRange(string link)
         {
@@ -257,8 +256,6 @@ namespace XrayUI.Services
             var firstPort = portPart[..separator];
             if (!int.TryParse(firstPort, out _)) return (link, null);
 
-            // The port runs to the end of the authority by construction, so the tail resumes at
-            // authorityEnd — no need to re-derive it from the port length.
             var portStart = hostStart + colon + 1;
             return (string.Concat(link.AsSpan(0, portStart), firstPort, link.AsSpan(authorityEnd)), portPart);
         }
@@ -283,7 +280,7 @@ namespace XrayUI.Services
             return finalmask;
         }
 
-        // Trojan
+        // ── Trojan ────────────────────────────────────────────────────────────
 
         private static ServerEntry? ParseTrojan(string link)
         {
@@ -319,10 +316,9 @@ namespace XrayUI.Services
 
         private static ServerEntry? ParseAnyTls(string link)
         {
-            // anytls://password@host:port?sni=..&insecure=1#name — the password rides in the
-            // userinfo (percent-encoded). anytls is always TCP, but Xray dials it under either
-            // TLS or REALITY: the official scheme predates reality and omits it, so generators
-            // reuse the VLESS reality keys (security=reality&pbk=&sid=&spx=).
+            // anytls://password@host:port?sni=..&insecure=1#name, the password percent-encoded in the
+            // userinfo. The official scheme has no REALITY, but Xray dials anytls under it too, so
+            // generators reuse the VLESS keys (security=reality&pbk=&sid=&spx=).
             var uri = new Uri(link);
             var password = Uri.UnescapeDataString(uri.UserInfo);
             if (string.IsNullOrEmpty(password)) return null;
@@ -334,9 +330,6 @@ namespace XrayUI.Services
             // The core refuses REALITY without a public key, so such a link is unusable.
             if (isReality && string.IsNullOrWhiteSpace(publicKey)) return null;
 
-            // fp/pbk/sid/spx/hpkp/fm go past the two-parameter (sni/insecure) anytls scheme; a
-            // stock anytls client ignores the extras, but they let reality/SNI-masquerade/
-            // finalmask survive a share round-trip.
             return new ServerEntry
             {
                 Name          = LinkName(uri),
@@ -349,14 +342,11 @@ namespace XrayUI.Services
                 Sni           = query["sni", "servername"] ?? string.Empty,
                 Fingerprint   = query["fp"] ?? string.Empty,
                 AllowInsecure = query.AllowInsecure,
-                // REALITY authenticates by public key and has no tlsSettings, so pbk/sid/spx and
-                // the cert pin are mutually exclusive by construction.
                 PublicKey     = publicKey,
                 ShortId       = isReality ? query["sid"] ?? string.Empty : string.Empty,
                 SpiderX       = isReality ? query["spx"] ?? string.Empty : string.Empty,
-                // hpkp is mihomo's key for the pin (hex SHA-256, the same value); pinSHA256 is
-                // hysteria2's spelling, accepted too. Losing it would leave an insecure=1 link
-                // with no verification at all, while the core enforces a pin even then.
+                // hpkp is mihomo's key for the pin; hysteria2's spelling is accepted too. Losing it
+                // would leave an insecure=1 link with no verification at all.
                 PinnedPeerCertSha256 = isReality
                     ? string.Empty
                     : (query["hpkp", "pinSHA256", "pinnedPeerCertSha256"] ?? string.Empty).Trim(),

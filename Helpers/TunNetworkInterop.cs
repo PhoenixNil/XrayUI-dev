@@ -5,15 +5,13 @@ using System.Runtime.InteropServices;
 namespace XrayUI.Helpers
 {
     /// <summary>
-    /// In-process IP Helper calls for TUN cleanup. <see cref="XrayUI.Services.TunService"/> used to
-    /// do all of this by spawning netsh / route.exe, which costs ~115 ms / ~50 ms per command —
-    /// about a second per TUN stop or node switch. Every call here is sub-millisecond. Deleting
-    /// routes and changing adapter DNS need elevation; callers keep their netsh batch as the
-    /// fallback for the unelevated (UAC) path and for any failure reported here.
+    /// In-process IP Helper calls for TUN cleanup, each sub-millisecond where spawning netsh or
+    /// route.exe costs 50–115 ms. Deleting routes and changing adapter DNS need elevation, so
+    /// <see cref="XrayUI.Services.TunService"/> keeps a netsh batch for the unelevated path and for
+    /// any failure reported here.
     /// </summary>
     internal static unsafe partial class TunNetworkInterop
     {
-        /// <summary>One active route: owning interface plus destination prefix.</summary>
         public readonly record struct RouteEntry(ulong InterfaceLuid, IPAddress Destination, int PrefixLength);
 
         private const ushort AF_UNSPEC = 0;

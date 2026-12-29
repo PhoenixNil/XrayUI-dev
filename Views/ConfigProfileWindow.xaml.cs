@@ -32,9 +32,6 @@ namespace XrayUI.Views
             AppWindow.Title = L.ConfigProfile_Title;
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icons", "output.ico"));
             ThemeHelper.FollowAppTheme(this, WindowRoot);
-            // Set the backdrop in code, AFTER FollowAppTheme has applied the correct theme.
-            // Declaring it in XAML paints Mica in the default theme first, then visibly retints
-            // when the theme switches — the unwanted transition flash. Mirrors CustomRulesWindow.
             SystemBackdrop = new MicaBackdrop();
 
             // Set here rather than through x:Uid: the attached-property resw form
@@ -45,8 +42,6 @@ namespace XrayUI.Views
             AutomationProperties.SetName(PreviewButton, L.ConfigProfile_PreviewTooltip);
             AutomationProperties.SetName(EditorTextBox, L.ConfigProfile_EditorAutomationName);
 
-            // Let the VM route its error dialogs to this window's XamlRoot instead of
-            // falling back to MainWindow's — otherwise they render behind.
             ViewModel.GetXamlRoot = () => Content?.XamlRoot;
             ViewModel.CloseRequested += OnCloseRequested;
             ViewModel.FolderOpened += OnFolderOpened;
@@ -83,9 +78,8 @@ namespace XrayUI.Views
         }
 
         /// <summary>
-        /// Title-bar close. Cancels the OS close, asks about unsaved edits, and only closes for
-        /// real once the user has answered — the prompt is async, so the synchronous Closing
-        /// callback cannot wait for it.
+        /// Title-bar close. The prompt about unsaved edits is async, so this cancels the close and
+        /// closes for real once the user has answered.
         /// </summary>
         private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
         {
@@ -99,9 +93,8 @@ namespace XrayUI.Views
         }
 
         /// <summary>
-        /// Closes without asking about unsaved edits. Used by hide-to-tray, which cannot wait on
-        /// a dialog and must not leave a modal window owned by a hidden parent. Discarding
-        /// matches CustomRulesWindow, which drops unsaved rule edits on the same path.
+        /// Closes without asking about unsaved edits. For hide-to-tray, which can't wait on a dialog
+        /// or leave a modal window owned by a hidden parent.
         /// </summary>
         public void ForceClose()
         {
@@ -117,11 +110,9 @@ namespace XrayUI.Views
         }
 
         /// <summary>
-        /// After the profiles folder is opened, re-read the file once when the window returns to
-        /// the foreground — otherwise an edit made in an external editor is invisible here, and
-        /// the next Save writes the stale editor content straight over it. The flag is single-use
-        /// and only set by an actual folder open, so ordinary alt-tabbing is a no-op. Mirrors
-        /// CustomRulesWindow, which solves the same problem for settings.json.
+        /// Re-reads the file when the window comes back after the profiles folder was opened, or the
+        /// next Save would write the stale editor text over an external edit. Once per folder open,
+        /// so ordinary alt-tabbing does nothing.
         /// </summary>
         private async void OnWindowActivated(object sender, WindowActivatedEventArgs args)
         {

@@ -26,9 +26,8 @@ namespace XrayUI.Helpers
         /// <summary>The config XrayService writes on every start and hands to xray.exe.</summary>
         public static string XrayConfigPath { get; } = Path.Combine(LocalAppDataDir, "xray_config.json");
 
-        /// <summary>A side-effect-free preview of the config that the currently selected node
-        /// would use on its next start. Kept separate from XrayConfigPath so a preview can never
-        /// be mistaken for, or overwrite, the config actually handed to xray.exe.</summary>
+        /// <summary>The config the selected node would use on its next start. Separate from
+        /// XrayConfigPath, so a preview can never overwrite what xray.exe is running on.</summary>
         public static string XrayConfigPreviewPath { get; } =
             Path.Combine(LocalAppDataDir, "xray_config.preview.json");
 

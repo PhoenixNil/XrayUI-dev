@@ -32,10 +32,8 @@ namespace XrayUI.ViewModels
         // Tracks the server host of the currently active TUN session (for cleanup)
         private string? _currentTunServerHost;
 
-        // The local socks/http port the running config actually exposes, captured at start and
-        // on every reapply. The proxy-mode toggle re-points the WinInet registry without
-        // rebuilding the config, so it cannot read the port back out of a fresh build the way
-        // start and reapply do.
+        // The local proxy port the running config exposes, captured at start and on every reapply:
+        // the proxy-mode toggle re-points the system proxy without building a config to read it from.
         private int? _activeLocalProxyPort;
 
         // Mirrors AppSettings.Use*ConfigProfile so the gear menu can gate on it synchronously.
@@ -58,30 +56,23 @@ namespace XrayUI.ViewModels
 
         public ServerEntry? ActiveServer => IsRunning ? _activeServer : null;
 
-        /// <summary>Id of the node xray is running right now, or null when stopped. Read by
-        /// PersonalizeViewModel when auto-connect is switched on mid-session, so the
-        /// auto-connect target is the node actually in use rather than whatever the list has selected.</summary>
+        /// <summary>Id of the node xray is running right now, or null when stopped.</summary>
         public string? ActiveServerId => ActiveServer?.Id;
 
-        /// <summary>The local socks/http port the running config actually exposes, or null when
-        /// xray is stopped or the active config profile publishes no socks/http inbound on a
-        /// fixed port. Everything that dials the core in-process reads this — subscription
-        /// fetches, the update check and download, the AI-unlock probes — so a profile that
-        /// moves or drops the inbound cannot leave them on a dead port. <see cref="LocalPort"/>
-        /// stays the *configured* value the port editor edits; this is the *running* one, and
-        /// the two only differ under a config profile.</summary>
+        /// <summary>The local socks/http port the running config exposes, or null when xray is stopped
+        /// or the active config profile has no such inbound on a fixed port. Everything that dials the
+        /// core in-process reads this, not <see cref="LocalPort"/>, which is the configured value: a
+        /// profile may have moved the port.</summary>
         public int? ActiveLocalProxyPort => IsRunning ? _activeLocalProxyPort : null;
 
         // HTTP supports both HTTP-only profiles and Xray's socks/mixed inbounds.
         public string? ActiveLocalProxyUrl =>
             ActiveLocalProxyPort is { } port ? $"http://127.0.0.1:{port}" : null;
 
-        // Serializes concurrent reapply calls (custom-rules save, routing-mode toggle,
-        // proxy-mode toggle can all race) and blocks re-entry.
+        // Serializes start, stop, switch, reapply and the unwind of a core that died.
         private readonly SemaphoreSlim _reapplyLock = new(1, 1);
 
-        /// <summary>True while ReapplyRoutingAsync is mid-restart. UI uses this to
-        /// disable related menu items and show the applying state.</summary>
+        /// <summary>True while a start, stop, switch, reapply or crash unwind is under way.</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsModeToggleEnabled))]
         [NotifyPropertyChangedFor(nameof(IsBuiltInConfigEnabled))]
@@ -92,8 +83,7 @@ namespace XrayUI.ViewModels
 
         partial void OnIsReapplyingChanged(bool value) => NotifyStartStopStateChanged();
 
-        /// <summary>Inverse of <see cref="IsReapplying"/> for x:Bind IsEnabled targets
-        /// (x:Bind doesn't support expression negation).</summary>
+        /// <summary>For x:Bind, which can't negate.</summary>
         public bool IsNotReapplying => !IsReapplying;
 
         public bool CanStartStop => !IsReapplying && (IsRunning || CanStartSelectedServer());
@@ -149,11 +139,8 @@ namespace XrayUI.ViewModels
 
             try
             {
-                // Serialize with SwitchToSelectedServerAsync / ConnectFromJumpListAsync and hold
-                // IsReapplying: the netsh cleanup inside the stop path now runs off the UI thread,
-                // so without these gates a switch (double-click / subscription auto-switch /
-                // taskbar jump list) could interleave with the multi-second stop or a start and
-                // stomp the session state.
+                // Held for the whole stop or start, with IsReapplying set, so a switch (double-click,
+                // subscription auto-switch, jump list) can't interleave and stomp the session state.
                 var stopping = IsRunning;
                 await _reapplyLock.WaitAsync();
                 try
@@ -280,10 +267,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// The core ended by itself. Unwinds the session the way a user stop does, so the system
-        /// proxy is not left pointing at a port nothing listens on, then says so. Call on the UI
-        /// thread. Checked again under the gate, because a start, stop or reapply that was under
-        /// way when the core died has already dealt with it.
+        /// The core ended by itself. Unwinds the session the way a user stop does, so the system proxy
+        /// isn't left pointing at a dead port, then says so. Call on the UI thread. Checked again under
+        /// the gate, because a start, stop or reapply may already have dealt with it.
         /// </summary>
         public async Task HandleCoreExitedAsync()
         {
@@ -356,9 +342,6 @@ namespace XrayUI.ViewModels
 
             var appSettings = await _settings.LoadSettingsAsync();
             ApplyLiveSessionState(appSettings, tunMode);
-            // Auto-connect lives in Personalize now; settings are the shared truth and this
-            // load is already on the path, so read the flags from there instead of mirroring
-            // them onto properties here.
             if (appSettings.WantsAutoConnectTarget)
                 appSettings.LastAutoConnectServerId = server.Id;
 
@@ -382,10 +365,9 @@ namespace XrayUI.ViewModels
 
             if (tunMode)
             {
-                // xray inherits admin from the parent process (HandleTunToggleAsync restarted
-                // the app as admin) and configures the TUN adapter + system routes itself via
-                // autoSystemRoutingTable. C# only remembers the active session for cleanup,
-                // keyed on the host the core dials directly (for a chain, its entry hop).
+                // xray, elevated like this process, sets up the TUN adapter and routes itself
+                // (autoSystemRoutingTable). Only the host the core dials directly (for a chain, its
+                // entry hop) is remembered here, for cleanup.
                 _currentTunServerHost = built.DialedHost;
                 appSettings.LastTunServerHost = built.DialedHost;
                 await TrySaveSettingsAsync(appSettings, "persist TUN runtime state");
@@ -407,9 +389,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Builds the config the currently selected node would use on its next start without
-        /// starting xray or changing any proxy/TUN state. A serialized clone prevents the live
-        /// UI values overlaid for the preview from mutating SettingsService's cached instance.
+        /// The config the selected node would use on its next start, without starting anything. Works
+        /// on a clone, so the live UI values don't leak into SettingsService's cached instance.
         /// </summary>
         public async Task<string?> BuildSelectedConfigPreviewAsync(string? routingRegion = null)
         {
@@ -429,18 +410,15 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Overlays the toolbar state that is authoritative for the next xray start onto
-        /// <paramref name="settings"/>. These controls are the effective next-start values even
-        /// when their persisted counterparts have not caught up yet, so starting, reapplying and
-        /// previewing all have to agree on them — a preview that silently diverges from what
-        /// start actually builds is the failure the preview exists to prevent.
+        /// Overlays the toolbar state, which can be ahead of the persisted settings, onto
+        /// <paramref name="settings"/>. Start, reapply and preview all use it, so they can't disagree.
         ///
-        /// IsSystemProxyEnabled is deliberately not here, nor written back on start or reapply:
-        /// the builder never reads it, and SetProxyMode is its only persisted writer — so a
-        /// jump-list cold start can switch it on for one session without replacing the saved mode.
+        /// IsSystemProxyEnabled is left out on purpose: the builder never reads it, and SetProxyMode is
+        /// its only persisted writer, so a jump-list cold start can switch it on for one session
+        /// without replacing the saved mode.
         /// </summary>
-        /// <param name="tunMode">Pins TUN mode for callers that captured one value for a whole
-        /// sequence, rather than reading the live property that the user can toggle mid-start.</param>
+        /// <param name="tunMode">For callers that captured one value for a whole sequence: the user can
+        /// toggle the live property mid-start.</param>
         private void ApplyLiveSessionState(AppSettings settings, bool? tunMode = null)
         {
             settings.LocalMixedPort      = LocalPort;
@@ -450,11 +428,8 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Points the WinInet proxy at the port the built config actually listens on. A config
-        /// profile is free to move the mixed inbound or drop it entirely, so the port comes from
-        /// the build rather than from AppSettings.LocalMixedPort. A null port means the config
-        /// exposes no socks/http inbound to point at: leave the registry alone rather than
-        /// advertise a port nothing is listening on.
+        /// Points the system proxy at the port the built config listens on. Null means the config has
+        /// no socks/http inbound, so the registry is left alone.
         /// </summary>
         private void ApplySystemProxy(int? port)
         {
@@ -471,13 +446,10 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Builds the config for the next start, honouring whichever config profile governs the
-        /// given mode. Start, reapply and preview all go through here so the profile lookup can
-        /// never be omitted at one of them — skipping it would quietly build the generated config
-        /// while the UI still reported "custom".
+        /// Builds the config for the next start, from the config profile when the one for
+        /// <paramref name="tunMode"/> is enabled. Start, reapply and preview all go through here, so
+        /// none of them can skip the profile lookup.
         /// </summary>
-        /// <param name="tunMode">Pinned by callers that captured one value for a whole sequence,
-        /// rather than read from the live toggle mid-start.</param>
         private async Task<BuiltXrayConfig> BuildForNextStartAsync(
             ServerEntry server, AppSettings settings, bool tunMode)
         {
@@ -503,9 +475,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Rebuild xray config from persisted settings and restart xray. No-op if not running.
-        /// Always reapplies against the live _activeServer, not the currently-selected list entry.
-        /// In TUN mode the whole session is rebuilt instead — see <see cref="ReapplyTunSessionAsync"/>.
+        /// Rebuilds the config from persisted settings and restarts xray on the live node, not the
+        /// selected one. No-op when not running. In TUN mode the whole session is rebuilt, see
+        /// <see cref="ReapplyTunSessionAsync"/>.
         /// </summary>
         public async Task ReapplyRoutingAsync()
         {
@@ -544,9 +516,6 @@ namespace XrayUI.ViewModels
 
                     _activeLocalProxyPort = built.SystemProxyPort;
                     ApplySystemProxy(built.SystemProxyPort);
-                    // IsRunning is managed manually by this VM (no subscription to
-                    // _xray.RunningChanged), and the guard at the top of this method
-                    // already proves it's true here — so no reassignment is needed.
                 }
                 catch (Exception ex)
                 {
@@ -565,17 +534,14 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// TUN counterpart of the plain restart in <see cref="ReapplyRoutingAsync"/>: the stop and
-        /// start a node switch runs, targeting the live node. xray owns the TUN routes
-        /// (autoSystemRoutingTable), so a fresh session re-creates the adapter and its routes on
-        /// its own; the stop half runs the route/DNS cleanup and the start half the preflight,
-        /// exactly as when switching. Existing connections drop, as they do on a switch.
+        /// The TUN counterpart of the restart in <see cref="ReapplyRoutingAsync"/>: the stop and start
+        /// a node switch runs, on the live node. xray owns the TUN routes, so the fresh session
+        /// re-creates the adapter and its routes.
         ///
-        /// Unlike a switch, the session is torn down without <see cref="ClearActiveSession"/>, so
-        /// IsRunning stays true throughout, as it does across the proxy-mode restart. Flipping it
-        /// would read as a fresh connect to MainViewModel — rerunning the AI probes, the update
-        /// check and the Jump List record for a node that never changed. Only a failed start
-        /// clears the session. Caller holds _reapplyLock.
+        /// Unlike a switch it does not call <see cref="ClearActiveSession"/>, so IsRunning stays true
+        /// throughout: flipping it would read as a fresh connect to MainViewModel and rerun the AI
+        /// probes, the update check and the Jump List record. Only a failed start clears the session.
+        /// Caller holds _reapplyLock.
         /// </summary>
         private async Task ReapplyTunSessionAsync(ServerEntry activeServer)
         {
@@ -598,11 +564,7 @@ namespace XrayUI.ViewModels
             }
         }
 
-        /// <summary>
-        /// Reapply failed. xray is stopped (StartAsync stops first, then failed).
-        /// Clear state, revert UI to not-running, notify user.
-        /// Caller is already inside _reapplyLock.
-        /// </summary>
+        /// <summary>xray is already stopped when this runs. Caller holds _reapplyLock.</summary>
         private async Task HandleReapplyFailureAsync(string detail)
         {
             try
@@ -621,10 +583,7 @@ namespace XrayUI.ViewModels
 
 
 
-        /// <summary>
-        /// Runs the shared TUN-mode preflight: wintun availability and system-proxy clearing.
-        /// Xray-core handles outbound interface selection through autoOutboundsInterface="auto".
-        /// </summary>
+        /// <summary>Returns false, after telling the user, when wintun.dll is missing.</summary>
         private async Task<bool> RunTunPreflightAsync()
         {
             if (!_tunService.IsWintunAvailable())
@@ -640,12 +599,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Synchronous on purpose: CleanupTunOnExit (Window.Closed / crash / the elevation
-        /// handoff racing its 800ms self-kill) runs it inline; the WM_ENDSESSION fast path
-        /// uses CleanupCurrentTunRoutesWithoutElevation instead and never reaches here.
-        /// Interactive callers wrap it in Task.Run because the synchronous wrapper waits for
-        /// the command runner (up to 5s when already elevated; the unelevated runas branch can
-        /// additionally block on the UAC prompt).
+        /// Synchronous on purpose: CleanupTunOnExit runs it inline, in an elevation handoff against an
+        /// 800 ms self-kill. Interactive callers wrap it in Task.Run: the in-process cleanup is quick,
+        /// but the netsh batch used otherwise can take 5 s, or wait on a UAC prompt.
         /// </summary>
         private void CleanupTunRoutesSafely()
         {
@@ -665,7 +621,6 @@ namespace XrayUI.ViewModels
             }
         }
 
-        /// <summary>Used by MainWindow.StopBackgroundServicesOnExit to ensure routes are cleaned up on exit.</summary>
         private string? ResolveTunServerHostForCleanup()
         {
             if (!string.IsNullOrWhiteSpace(_currentTunServerHost))
@@ -705,6 +660,8 @@ namespace XrayUI.ViewModels
             await TrySaveSettingsAsync(settings, "clear TUN state");
         }
 
+        /// <summary>For app exit. <paramref name="fastShutdown"/> skips whatever could prompt for
+        /// elevation, and leaves the persisted TUN state alone.</summary>
         public void CleanupTunOnExit(bool fastShutdown = false)
         {
             if (fastShutdown)
@@ -761,27 +718,24 @@ namespace XrayUI.ViewModels
         public string TunModeText => IsTunMode ? "On" : "Off";
 
         /// <summary>
-        /// Whether the proxy mode (system proxy vs. manual) can be toggled. Blocked while TUN mode is
-        /// running: the adapter captures all traffic and the system proxy is cleared, so the choice
-        /// has nothing to act on there. Also disabled during reapply to prevent re-entry.
+        /// Whether the proxy mode can be toggled. Not during a TUN session: the adapter captures all
+        /// traffic and the system proxy is cleared, so the choice has nothing to act on.
         /// </summary>
         public bool IsModeToggleEnabled => !IsReapplying && !(IsRunning && IsTunMode);
 
-        /// <summary>The TUN toggle itself is disabled while running because changing TUN requires
-        /// restarting xray and updating the network stack. It is also disabled during reapply.</summary>
+        /// <summary>Disabled while running: changing TUN means restarting xray and updating the network
+        /// stack.</summary>
         public bool IsTunToggleEnabled => !IsRunning && !IsReapplying;
 
         /// <summary>
-        /// True when the next start in the current mode runs a hand-written config profile
-        /// instead of the generated config. Which slot applies follows the TUN toggle, so this
-        /// flips as the user switches modes.
+        /// True when the next start runs a hand-written config profile. The slot follows the TUN
+        /// toggle, so this flips with the mode.
         /// </summary>
         public bool IsCustomConfigActive => IsTunMode ? _useTunConfigProfile : _useProxyConfigProfile;
 
-        /// <summary>Gate for the gear-menu items a config profile takes ownership of: local
-        /// port, routing mode, custom rules and DNS all live in the profile once it is on, so
-        /// leaving them clickable would let the UI report settings xray never sees. Unlike the
-        /// proxy mode these stay live in a running TUN session, which ReapplyRoutingAsync rebuilds.</summary>
+        /// <summary>Gate for the gear-menu items a config profile owns (local port, routing mode, custom
+        /// rules, DNS): left clickable, they would report settings xray never sees. Unlike the proxy
+        /// mode they stay live in a running TUN session, which ReapplyRoutingAsync rebuilds.</summary>
         public bool IsBuiltInConfigEnabled => !IsReapplying && !IsCustomConfigActive;
 
         /// <summary>Pushed in at startup and whenever the profile editor saves.</summary>
@@ -810,16 +764,14 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Handles user changes to the TUN toggle: when not elevated, restores the toggle and shows
-        /// a confirmation dialog, then restarts the app as administrator after confirmation.
+        /// Unelevated, turning TUN on puts the toggle back and asks for confirmation, then restarts the
+        /// app as administrator.
         /// </summary>
         private async Task HandleTunToggleAsync(bool wantEnable)
         {
-            // No extra work is needed when disabling TUN or already elevated.
             if (!wantEnable || AdminHelper.IsAdministrator())
                 return;
 
-            // Revert the toggle before prompting for elevation.
             _isTunInternalUpdate = true;
             IsTunMode = false;
             _isTunInternalUpdate = false;
@@ -884,10 +836,7 @@ namespace XrayUI.ViewModels
             }
         }
 
-        /// <summary>
-        /// Sets the TUN toggle silently without permission checks or dialogs.
-        /// Called by App.xaml.cs after it detects the --tun argument.
-        /// </summary>
+        /// <summary>Sets the TUN toggle without the elevation check or its dialogs.</summary>
         public void SetTunEnabledSilently(bool value)
         {
             _isTunInternalUpdate = true;
@@ -918,7 +867,6 @@ namespace XrayUI.ViewModels
             settings.AllowLanConnections = AllowLanConnections;
             await TrySaveSettingsAsync(settings, "persist local port");
 
-            // Apply live if xray is currently running (a TUN session is rebuilt).
             if (!IsRunning) return;
             try { await ReapplyRoutingAsync(); }
             catch (Exception ex) { Debug.WriteLine($"[ControlPanel] Reapply after port/LAN change failed: {ex.Message}"); }
@@ -946,8 +894,6 @@ namespace XrayUI.ViewModels
         [RelayCommand]
         private void ShowConfigProfiles()
         {
-            // The preview has to agree with what start would build, and start reads the toolbar
-            // state — so it goes through the same method start uses.
             var vm = new ConfigProfileViewModel(
                 _settings, _profiles, _dialogs, () => BuildSelectedConfigPreviewAsync());
 
@@ -975,9 +921,8 @@ namespace XrayUI.ViewModels
 
         // ── Routing mode ──────────────────────────────────────────────────────
 
-        /// <summary>Business code: "smart" | "global". This is what gets persisted to
-        /// settings.json and what XAML RadioButton.CommandParameter values match against.
-        /// For display, bind to <see cref="RoutingModeText"/>.</summary>
+        /// <summary>Business code, "smart" | "global": what settings.json stores and XAML
+        /// CommandParameters match. For display, bind to <see cref="RoutingModeText"/>.</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(RoutingModeText))]
         public partial string RoutingMode { get; set; } = "smart";
@@ -992,8 +937,7 @@ namespace XrayUI.ViewModels
         [RelayCommand]
         private async Task SetRoutingMode(string mode)
         {
-            // No-op guard: clicking the already-selected radio must not
-            // trigger a wasteful xray restart.
+            // Clicking the selected radio again must not restart xray.
             if (mode == RoutingMode) return;
 
             RoutingMode = mode;
@@ -1001,7 +945,6 @@ namespace XrayUI.ViewModels
             s.RoutingMode = mode;
             await TrySaveSettingsAsync(s, "persist routing mode");
 
-            // Apply live if xray is currently running (a TUN session is rebuilt).
             if (IsRunning)
             {
                 try { await ReapplyRoutingAsync(); }
@@ -1028,18 +971,15 @@ namespace XrayUI.ViewModels
             var changed = want != IsSystemProxyEnabled;
             var s = await _settings.LoadSettingsAsync();
 
-            // No-op guard: clicking the already-selected radio must not re-hit
-            // the registry or re-write settings. The exception is a mode a jump-list
-            // cold start switched on without saving: this pick is the user's own and gets saved.
+            // Clicking the selected radio again changes nothing, unless a jump-list cold start
+            // switched the mode on without saving it: this pick is the user's own and gets saved.
             if (!changed && want == s.IsSystemProxyEnabled) return;
 
             IsSystemProxyEnabled = want;
             s.IsSystemProxyEnabled = IsSystemProxyEnabled;
             await TrySaveSettingsAsync(s, "persist proxy mode");
 
-            // Apply live if xray is running outside TUN (UI prevents this call in TUN+Running).
-            // Note: system proxy lives in Windows registry, not in xray config — so no
-            // ReapplyRoutingAsync needed; just flip the registry flag.
+            // The system proxy lives in the registry, not in the xray config: nothing to reapply.
             if (changed && IsRunning && !IsTunMode)
             {
                 if (IsSystemProxyEnabled)
@@ -1096,10 +1036,8 @@ namespace XrayUI.ViewModels
         public Visibility UpdateBadgeVisibility => IsUpdateAvailable ? Visibility.Visible : Visibility.Collapsed;
         public string     UpdateMenuText        => Loc.Format("ControlPanel_UpdateFound", _availableUpdate?.NewVersion);
 
-        /// <summary>Called from MainViewModel after the background check completes.
-        /// Pass a null <paramref name="info"/> to clear (e.g. after a failed update
-        /// attempt). <paramref name="notes"/> is the already-fetched release notes
-        /// shown on the confirm dialog; empty means none.</summary>
+        /// <summary>A null <paramref name="info"/> clears the notice, e.g. after a failed update
+        /// attempt. <paramref name="notes"/> go on the confirm dialog; empty means none.</summary>
         public void SetAvailableUpdate(UpdateInfo? info, IReadOnlyList<string> notes)
         {
             _availableUpdate = info;

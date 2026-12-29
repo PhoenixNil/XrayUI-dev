@@ -13,16 +13,13 @@ using XrayUI.Services;
 namespace XrayUI.ViewModels
 {
     /// <summary>
-    /// The panel a left click on the tray icon opens: connection state, routing mode and the two
-    /// proxy switches, reachable without bringing the main window back, plus a node list it can
-    /// drill into to switch nodes.
+    /// The panel a left click on the tray icon opens: connection state, routing mode, the two proxy
+    /// switches, and a node list to switch nodes from.
     ///
-    /// The panel is rebuilt on every open and this VM is disposed when it closes. All of its
-    /// bindings go through this object instead of straight onto ControlPanelViewModel, so every
-    /// subscription into the long-lived view models is owned here and dropped in
-    /// <see cref="Dispose"/>. Bound directly, x:Bind's change trackers would stay subscribed to
-    /// them after each panel closed, until a later change found the panel collected. The view
-    /// separately tracks latency for its realized rows only.
+    /// Rebuilt on every open and disposed on close. Its bindings go through this object, never
+    /// straight to ControlPanelViewModel: x:Bind's change trackers would otherwise stay subscribed
+    /// to the long-lived view models after each close, until a later change found the panel
+    /// collected. The view separately tracks latency for its realized rows only.
     /// </summary>
     public sealed partial class TrayPanelViewModel : ObservableObject, IDisposable
     {
@@ -64,8 +61,7 @@ namespace XrayUI.ViewModels
 
         // ── Header ────────────────────────────────────────────────────────────
 
-        /// <summary>Picks the green app icon, on the same terms as the tray icon: a node switch
-        /// (IsReapplying) keeps it green rather than flashing it blue.</summary>
+        /// <summary>Picks the green app icon, on the same terms as the tray icon.</summary>
         public bool ShowsRunning => _main.TrayShowsRunning;
 
         public bool IsConnected => Panel.IsRunning;
@@ -197,14 +193,12 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Back to the overview, which shows the outcome. Connected, a different node switches the
-        /// live session over to it; the panel then shows the switch in progress, and a failure
-        /// brings the main window back for its error dialog. Disconnected, it only becomes the
-        /// selection, leaving connecting, or turning TUN on first, to the user.
+        /// Back to the overview, which shows the outcome. Connected, a different node takes over the
+        /// live session. Disconnected, it only becomes the selection; connecting, or turning TUN on
+        /// first, is left to the user.
         /// </summary>
-        /// <remarks>The view calls this after the list has finished raising its click, so the pick
-        /// can run before the overview returns: it comes back already showing the result, and the
-        /// window refits around that rather than around the node it replaced.</remarks>
+        /// <remarks>The view calls this after the list has finished raising its click, so the pick runs
+        /// before the overview returns and the window refits around the result.</remarks>
         public void SelectNode(TrayNodeItem item)
         {
             if (!IsNodePickerOpen || _disposed) return;
@@ -219,10 +213,9 @@ namespace XrayUI.ViewModels
             // node already shown (live, or selected) needs nothing done.
             if (!_servers.Contains(server) || ReferenceEquals(server, _main.DisplayedServer)) return;
 
-            // RevealServer rather than setting SelectedServer: it also clears the main list's
-            // search and group filter, which would otherwise hide the node and drop the selection.
-            // Connected, the session then moves to the new selection the way the main list's own
-            // switch does, following it through a subscription refresh.
+            // RevealServer rather than setting SelectedServer: it also clears the main list's search
+            // and group filter, which would hide the node and drop the selection. Connected, the
+            // session then follows the selection, as the main list's own switch does.
             _main.ServerList.RevealServer(server);
             if (Panel.IsRunning)
                 _ = Panel.SwitchToSelectedServerAsync();
@@ -428,10 +421,9 @@ namespace XrayUI.ViewModels
         }
 
         /// <summary>
-        /// Runs a command once the binding update that requested it has unwound. The commands
-        /// raise the very properties the requesting control is bound to — TUN even reverts its
-        /// own toggle synchronously — and deferring keeps that echo from re-entering a control
-        /// that is still raising its own change.
+        /// Runs a command once the binding update that asked for it has unwound. The command raises
+        /// properties the requesting control is bound to (TUN even reverts its own toggle), and that
+        /// echo must not re-enter a control still raising its change.
         /// </summary>
         private void Defer(DispatcherQueueHandler action) => _dispatcher.TryEnqueue(action);
 

@@ -10,11 +10,9 @@
              mc:Ignorable="d"
              Width="360">
 
-    <!-- Root must be a Grid with a star row, not a StackPanel: ContentDialog's
-         content area does not scroll (its internal ScrollViewer is Disabled) and
-         clips overflow. A StackPanel measures children with infinite height, so
-         the list's MaxHeight always wins even when the dialog can't fit it; the
-         star row passes down the real remaining height instead. -->
+    <!-- Grid with a star row, not a StackPanel: ContentDialog's content area clips overflow
+         instead of scrolling, and a StackPanel measures its children with infinite height. The
+         star row hands the list the height that is really left. -->
     <Grid RowSpacing="16"
           Margin="0,4,0,0">
         <Grid.RowDefinitions>
@@ -70,9 +68,8 @@
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
         </StackPanel>
 
-        <!-- MaxHeight caps the whole page rather than the list: the Auto/star rows below then
-             subtract the bulk-action row and the spacing themselves, instead of the ScrollView
-             carrying a hand-computed number that goes stale the moment that row changes size. -->
+        <!-- Caps the whole page rather than the list, so the rows below subtract the bulk-action
+             row and the spacing themselves. -->
         <Grid Grid.Row="1"
               RowSpacing="8"
               MaxHeight="440"
@@ -145,9 +142,8 @@
                                                    FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" />
 
-                                        <!-- Second line: traffic, plus expiry after a bullet, when the
-                                             provider returned subscription-userinfo; otherwise falls
-                                             back to the URL below. -->
+                                        <!-- Second line: traffic and expiry when the provider sends
+                                             subscription-userinfo, otherwise the URL below. -->
                                         <TextBlock Text="{x:Bind TrafficLineText, Mode=OneWay}"
                                                    FontSize="12"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -159,14 +155,9 @@
                                                    TextTrimming="CharacterEllipsis"
                                                    Visibility="{x:Bind HasTraffic, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
 
-                                        <!-- Third line: update status, with this subscription's own
-                                             refresh next to it — the action belongs to the freshness
-                                             it changes, unlike edit/delete which are card-scoped.
-                                             The status line stays put when a refresh fails, with the
-                                             error underneath rather than replacing it: retry has to
-                                             stay reachable exactly then, the button needs the text
-                                             beside it to sit against, and "the copy you have is 20
-                                             minutes old" is the other half of what a failure means. -->
+                                        <!-- Third line: update status with this subscription's own refresh. It
+                                             stays put when a refresh fails, with the error underneath: retry
+                                             has to stay reachable, and the age of the copy still matters. -->
                                         <StackPanel Orientation="Horizontal"
                                                     Spacing="4">
                                             <TextBlock Text="{x:Bind UpdateStatusText, Mode=OneWay}"
@@ -174,9 +165,8 @@
                                                        VerticalAlignment="Center"
                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
 
-                                            <!-- The glyph keeps the inherited (primary) foreground the
-                                                 other card buttons use — graying it down to tertiary is
-                                                 what made an earlier attempt read as washed out. -->
+                                            <!-- Keeps the primary foreground of the other card buttons;
+                                                 tertiary reads as washed out. -->
                                             <Button Padding="4"
                                                     VerticalAlignment="Center"
                                                     Background="Transparent"
@@ -188,9 +178,8 @@
                                                     <FontIcon Glyph="&#xEDAB;"
                                                               FontSize="12"
                                                               Visibility="{x:Bind IsNotBusy, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                                    <!-- MinWidth/MinHeight beat the default style's 16x16
-                                                         minimums, which would otherwise clamp the ring and
-                                                         make the button grow while busy. -->
+                                                    <!-- MinWidth/MinHeight beat the style's 16x16 minimum,
+                                                         which would make the button grow while busy. -->
                                                     <ProgressRing Width="12"
                                                                   Height="12"
                                                                   MinWidth="12"
@@ -201,12 +190,9 @@
                                             </Button>
                                         </StackPanel>
 
-                                        <!-- A sibling of the status line rather than a cell beside it:
-                                             the enclosing vertical StackPanel hands its children the
-                                             real available width, which is what lets this wrap at all.
-                                             Wraps rather than ellipsizes because a truncated error
-                                             ("...status code does n") tells the user nothing about what
-                                             broke. -->
+                                        <!-- A sibling of the status line, not a cell beside it: the vertical
+                                             StackPanel gives it a real width, so it can wrap. A truncated
+                                             error tells the user nothing. -->
                                         <TextBlock Text="{x:Bind LastErrorText, Mode=OneWay}"
                                                    FontSize="12"
                                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"

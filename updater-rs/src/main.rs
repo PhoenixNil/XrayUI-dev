@@ -1,7 +1,7 @@
 //! XrayUI.Updater — standalone post-download updater.
 //!
-//! Rust port of `XrayUI.Updater/Program.cs`. Invoked by the main app after a new
-//! release has been downloaded, verified and extracted. It:
+//! Invoked by the main app after a new release has been downloaded, verified and
+//! extracted. It:
 //!   1. waits for the parent (main app) process to exit,
 //!   2. copies the extracted files over the install directory (self-elevating
 //!      only if that directory isn't writable),
@@ -118,8 +118,7 @@ fn run() -> i32 {
     }
 
     if let Err(e) = copy_overwrite(Path::new(&extracted_dir), install_path, &mut log) {
-        // copy_overwrite logs the precise failing file; mirror Program.cs's
-        // top-level catch which also records a "Fatal" line and returns 1.
+        // copy_overwrite has already logged the precise failing file.
         log.log(&format!("Fatal: {e}"));
         return 1;
     }
@@ -441,7 +440,7 @@ impl Logger {
     }
 }
 
-/// Local wall-clock timestamp matching Program.cs's "yyyy-MM-dd HH:mm:ss.fff".
+/// Local wall-clock timestamp as "yyyy-MM-dd HH:mm:ss.fff".
 fn now_timestamp() -> String {
     unsafe {
         let mut st: SYSTEMTIME = core::mem::zeroed();

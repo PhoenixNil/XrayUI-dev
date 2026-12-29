@@ -47,9 +47,8 @@ namespace XrayUI.Views
         // core restarts is dropped instead of reporting the previous core's rules.
         private int _routeTestGeneration;
 
-        // ScrollView.ScrollTo has no "keep current offset" sentinel like
-        // ChangeView's null — the current offset is passed explicitly, and
-        // jumps must disable animation to match the old instant behavior.
+        // ScrollTo has no "keep this offset" sentinel, so the current one is passed explicitly.
+        // These are jumps, hence no animation.
         private static readonly ScrollingScrollOptions JumpOptions =
             new(ScrollingAnimationMode.Disabled);
 
@@ -174,9 +173,7 @@ namespace XrayUI.Views
 
             if (autoScroll)
             {
-                // Flush layout first so ScrollableHeight already includes the
-                // lines just rendered — ScrollTo clamps at request time, unlike
-                // ChangeView's late clamping.
+                // Flush layout first: ScrollTo clamps against the ScrollableHeight it finds.
                 LogScrollViewer.UpdateLayout();
                 LogScrollViewer.ScrollTo(
                     LogScrollViewer.HorizontalOffset,
@@ -343,9 +340,8 @@ namespace XrayUI.Views
         // ── Route test ─────────────────────────────────────────────────────────
 
         /// <summary>
-        /// Enables the tester only while a core that exposes the route-test API is running, and
-        /// drops any shown result: it described the rules of a core that is gone. The typed
-        /// target stays, so a test can be rerun right after a reapply.
+        /// Enables the tester only while a core that exposes the route-test API is running, and drops
+        /// any shown result, which described a core that is gone. The typed target stays.
         /// </summary>
         private void ResetRouteTest()
         {
@@ -533,9 +529,8 @@ namespace XrayUI.Views
         }
 
         /// <summary>
-        /// Shared save path for the log-settings flyout: persists the mutation, then hot-reapplies
-        /// the config (in TUN mode that rebuilds the session).
-        /// <paramref name="apply"/> returns false when the stored value already matches.
+        /// Persists the mutation, then hot-reapplies the config. <paramref name="apply"/> returns
+        /// false when the stored value already matches.
         /// </summary>
         private async Task ApplyLogSettingAsync(string title, Func<AppSettings, bool> apply)
         {

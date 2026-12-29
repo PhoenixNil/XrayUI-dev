@@ -9,23 +9,20 @@ using XrayUI.Models;
 
 namespace XrayUI.Services
 {
-    /// <summary>
-    /// A built config plus the runtime facts the C# side needs from it.
-    /// </summary>
-    /// <param name="Json">The config text handed to xray.exe.</param>
-    /// <param name="SystemProxyPort">The port SystemProxyService should advertise, read back out
-    /// of the built config so a profile that moves the port cannot desync the two. Null when the
-    /// config exposes no socks/http inbound on a plain integer port.</param>
+    /// <summary>A built config plus the runtime facts the C# side needs from it.</summary>
+    /// <param name="SystemProxyPort">Where SystemProxyService should point. Read back out of the
+    /// config rather than from settings, because a profile may have moved the port. Null when the
+    /// config has no socks/http inbound on a plain integer port.</param>
     /// <param name="RouteTest">Where the running core answers route tests. Null only when a config
     /// profile declares its own api section.</param>
-    /// <param name="DialedHost">The host the core connects to directly: the node's own, or a
-    /// chain's entry hop as resolved for this build. TUN cleanup is keyed on it.</param>
+    /// <param name="DialedHost">The host the core connects to directly: the node's own, or a chain's
+    /// entry hop. TUN cleanup is keyed on it.</param>
     public readonly record struct BuiltXrayConfig(
         string Json, int? SystemProxyPort, RouteTestEndpoint? RouteTest, string DialedHost);
 
     /// <summary>
-    /// Builds an xray-core JSON configuration string for the given server and app settings.
-    /// Uses JsonObject/JsonArray so Native AOT does not need reflection-based serialization.
+    /// Builds the xray-core config as JsonObject/JsonArray, since Native AOT rules out
+    /// reflection-based serialization.
     /// </summary>
     public static class XrayConfigBuilder
     {
@@ -51,9 +48,8 @@ namespace XrayUI.Services
                 ? BuildGenerated(settings)
                 : ParseProfileOrThrow(profileJson, settings.IsTunMode);
 
-            // outbounds are never the profile's to write: they are the selected node. Injecting
-            // them last means the same code path serves both, and a profile cannot desync the
-            // config from the server list.
+            // Injected last, and for profiles too: the outbounds are the selected node, never a
+            // profile's to write.
             var outbounds = BuildOutbounds(
                 server, settings, availableServers,
                 profileMode: profileJson is not null,
@@ -71,11 +67,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Exposes RoutingService on loopback so the log window can ask the live router where a
-        /// destination goes. api.listen opens the gRPC listener directly, with no inbound or
-        /// routing rule of its own, so the rest of the config is untouched. Added here rather than
-        /// in BuildGenerated so profile templates stay free of it; a profile that declares its own
-        /// api section keeps it, and route tests are then unavailable.
+        /// Exposes RoutingService on loopback, for the log window's route test. api.listen needs no
+        /// inbound or routing rule of its own, so the rest of the config is untouched. Added here
+        /// rather than in BuildGenerated so profile templates stay free of it.
         /// </summary>
         private static RouteTestEndpoint? AddRouteTestApi(
             JsonObject config, JsonArray outbounds, int port, bool tunMode)
@@ -89,9 +83,8 @@ namespace XrayUI.Services
                 ["services"] = new JsonArray("RoutingService"),
             };
 
-            // Both read back from the built config rather than assumed, like the system proxy
-            // port: a profile may tag its inbounds anything, and xray's fallback for unmatched
-            // traffic is whichever outbound happens to come first.
+            // A profile may tag its inbounds anything, and xray sends unmatched traffic to whichever
+            // outbound happens to come first.
             var inboundTag = config["inbounds"] is JsonArray inbounds
                 ? ConfigProfileJson.FindRouteTestInboundTag(inbounds, tunMode)
                 : null;
@@ -106,9 +99,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Everything XrayUI generates itself. outbounds is an empty placeholder that Build
-        /// overwrites: assigning to a key JsonObject already holds keeps its position, which is
-        /// what preserves the historical log/dns/inbounds/outbounds/routing order in the file.
+        /// Everything XrayUI generates itself. The empty outbounds only hold that section's place in
+        /// the file; Build fills it in.
         /// </summary>
         private static JsonObject BuildGenerated(AppSettings settings)
         {
@@ -132,14 +124,12 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// The starting point the profile editor offers for a new profile: the generated config
-        /// for the given mode, minus outbounds. Takes no ServerEntry, so a profile can be
-        /// written before any node is selected.
+        /// The starting point for a new profile: the generated config for the given mode, minus
+        /// outbounds. Works before any node is selected.
         /// </summary>
         public static string BuildProfileTemplate(AppSettings settings, bool tunMode)
         {
-            // The slot, not the live toggle, decides which shape the template has. Clone rather
-            // than flip the flag in place: settings is SettingsService's cached instance.
+            // A clone: settings is SettingsService's cached instance.
             var scoped = settings.Clone();
             scoped.IsTunMode = tunMode;
 
@@ -150,9 +140,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Re-validates a profile on the way into a start. The editor already checked it, but
-        /// nothing stops a user from hand-editing the file afterwards, and xray's own parse
-        /// error would point at the generated config with no hint that a profile caused it.
+        /// Validates again on the way into a start: the file may have been edited since the editor
+        /// checked it, and xray's own parse error would give no hint that a profile caused it.
         /// </summary>
         private static JsonObject ParseProfileOrThrow(string profileJson, bool tunMode)
         {
@@ -164,18 +153,11 @@ namespace XrayUI.Services
                 Loc.Format("Error_ConfigProfileFailedMsg", ConfigProfileStore.PathFor(tunMode), detail));
         }
 
-        /// <summary>
-        /// The port SystemProxyService should write into the WinInet registry, read back out of
-        /// the config that was actually built. Reading it here rather than from
-        /// <see cref="AppSettings.LocalMixedPort"/> is what keeps a profile that moves the port
-        /// from pointing the system proxy at a port nothing listens on.
-        /// </summary>
         private static int? ResolveSystemProxyPort(JsonObject config) =>
             config["inbounds"] is JsonArray inbounds
                 ? ConfigProfileJson.FindSystemProxyPort(inbounds)
                 : null;
 
-        /// <summary>True when xray will be built with a fakedns pool wired to the TUN inbound.</summary>
         private static bool IsFakeDnsActive(AppSettings settings) =>
             settings.IsTunMode && settings.FakeDnsEnabled;
 
@@ -183,9 +165,8 @@ namespace XrayUI.Services
         {
             var log = new JsonObject
             {
-                // loglevel governs the error log only. The access log ("access" unset = stdout)
-                // keeps printing one [inbound -> outbound] verdict line per connection either way,
-                // so proxy/direct visibility survives the quiet default.
+                // Error log only. The access log ("access" unset = stdout) prints its one
+                // [inbound -> outbound] line per connection at any level.
                 ["loglevel"] = XrayLogLevel.Normalize(settings.XrayLogLevel)
             };
 
@@ -223,8 +204,7 @@ namespace XrayUI.Services
 
         private static JsonObject BuildTunInbound(AppSettings settings)
         {
-            // IPv6 is opt-in: only when enabled do we hand the TUN a v6 gateway and hijack ::/0,
-            // so IPv4-only networks keep the leak-free v4-only behaviour.
+            // IPv6 is opt-in, so IPv4-only networks keep the leak-free v4-only behaviour.
             var gateway = settings.TunIpv6Enabled
                 ? new JsonArray(XrayConfigConstants.TunGatewayV4, XrayConfigConstants.TunGatewayV6)
                 : new JsonArray(XrayConfigConstants.TunGatewayV4);
@@ -243,11 +223,10 @@ namespace XrayUI.Services
 
             if (IsLeakGuardActive(settings))
             {
-                // Windows queries the DNS servers of every interface, each through its own
-                // interface, so routes alone do not keep lookups inside the TUN. The "dns"
-                // filter blocks those; the core then requires a resolver on the TUN itself,
-                // inside the gateway or routed range. The address is nominal: the port-53 lead
-                // rule hands every query from tun-in to dns-out, so nothing is ever sent to it.
+                // Windows queries the DNS servers of every interface through that interface, so routes
+                // alone do not keep lookups inside the TUN. The "dns" filter blocks those, and the core
+                // then requires a resolver on the TUN itself. Its address is nominal: the port-53 lead
+                // rule hands every query from tun-in to dns-out.
                 tunSettings["dns"] = new JsonArray(XrayConfigConstants.TunDnsV4);
                 // "misconfigtun" blocks the IP version that has no route into the TUN, which
                 // is IPv6 unless TunIpv6Enabled is on.
@@ -266,24 +245,20 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// True when DNS queries entering through the TUN are answered by xray's own DNS module
-        /// (a port-53 rule to dns-out) rather than forwarded. FakeDNS needs that to hand out
-        /// fake IPs; the leak guard needs it because the resolver it puts on the TUN is nominal.
+        /// True when DNS entering through the TUN is answered by xray's own DNS module (a port-53 rule
+        /// to dns-out). FakeDNS needs that to hand out fake IPs, the leak guard because the resolver it
+        /// puts on the TUN is nominal.
         /// </summary>
         private static bool IsTunDnsHijacked(AppSettings settings) =>
             IsFakeDnsActive(settings) || IsLeakGuardActive(settings);
 
-        /// <summary>True when the generated TUN inbound carries the WFP leak filters.</summary>
         private static bool IsLeakGuardActive(AppSettings settings) =>
             settings.IsTunMode && settings.TunLeakGuardEnabled;
 
         /// <summary>
-        /// True when the config's TUN inbound blocks other programs' DNS outside the TUN
-        /// (<c>autoSystemWfpBlockLeak</c> lists "dns"), which is what obliges dns-out to answer
-        /// every query type — see <see cref="ApplyDnsForwarding"/>. Read back from the built
-        /// config rather than from settings, like the system proxy port: a profile started
-        /// from the template while the guard was on carries these filters in its own inbound,
-        /// whatever the setting says by the time it runs.
+        /// True when the config's TUN inbound blocks other programs' DNS outside the TUN, which obliges
+        /// dns-out to answer every query type; see <see cref="ApplyDnsForwarding"/>. Read from the
+        /// config, because a profile carries the filters in its own inbound whatever the setting says.
         /// </summary>
         private static bool TunBlocksOutsideDns(JsonObject config) =>
             config["inbounds"] is JsonArray inbounds
@@ -298,16 +273,11 @@ namespace XrayUI.Services
             && value.TryGetValue<string>(out var text)
             && string.Equals(text, expected, StringComparison.OrdinalIgnoreCase);
 
-        /// <param name="profileMode">Set when the config came from a hand-written profile, which
-        /// makes block and dns-out unconditional. Deriving the set from the tags the routing
-        /// rules name would look tighter and fail badly: tags are also referenced from
-        /// routing.balancers[].selector and an outbound's own sockopt.dialerProxy, and a set that
-        /// misses one leaves xray refusing to start on an unknown tag. The superset fails safe
-        /// instead — both outbounds are inert when nothing routes to them. Kept in agreement with
-        /// <see cref="ConfigProfileJson.InjectedOutboundTags"/>, which declares the same tags as
-        /// legal to reference.</param>
-        /// <param name="forwardNonAddressDns">Give dns-out a real upstream for non-A/AAAA
-        /// queries; see <see cref="TunBlocksOutsideDns"/>.</param>
+        /// <param name="profileMode">Emits block and dns-out unconditionally. A profile can name them
+        /// in places a scan of its rules would miss (a balancer's selector, a sockopt.dialerProxy), and
+        /// xray refuses to start on an unknown tag, while an unused outbound is inert. Has to match
+        /// <see cref="ConfigProfileJson.InjectedOutboundTags"/>.</param>
+        /// <param name="forwardNonAddressDns">See <see cref="TunBlocksOutsideDns"/>.</param>
         /// <param name="dialedServer">The node the core connects to directly:
         /// <paramref name="server"/> itself, or a chain's entry hop.</param>
         private static JsonArray BuildOutbounds(
@@ -345,9 +315,8 @@ namespace XrayUI.Services
 
             AddNode(list, direct);
 
-            // block outbound is needed by:
-            //   1. TUN mode's UDP:443 quench rule
-            //   2. Any enabled custom rule targeting "block" (smart mode only)
+            // block is needed by TUN's UDP/443 rule and by enabled custom rules that target it
+            // (smart mode only). A profile always gets it, see profileMode.
             bool customRulesUseBlock =
                 settings.RoutingMode == "smart"
                 && settings.CustomRules is { } rules
@@ -398,23 +367,21 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Gives dns-out a real upstream for everything that is not an A/AAAA query. With no
-        /// rules the core answers those types (TXT, SRV, MX, HTTPS...) with an empty success,
-        /// which is survivable only while Windows can still ask the physical adapters' DNS
-        /// servers. The leak guard blocks exactly that, leaving dns-out the one resolver other
-        /// programs can reach — so it has to answer every type. The query's own destination
-        /// cannot be the upstream: it is the nominal <see cref="XrayConfigConstants.TunDnsV4"/>.
+        /// Gives dns-out a real upstream for every query type but A/AAAA. Without one the core answers
+        /// those other types (TXT, MX, HTTPS...) with an empty success. With the leak guard on, dns-out
+        /// is the only resolver other programs can reach, so it has to answer every type. The query's
+        /// own destination can't be the upstream: it is the nominal
+        /// <see cref="XrayConfigConstants.TunDnsV4"/>.
         ///
-        /// Forwarded queries are dialed by this outbound directly rather than routed, so they
-        /// are sent through the proxy outbound explicitly; going out the physical adapter would
-        /// be the very leak the guard is there to close. TCP, because not every proxy protocol
-        /// carries UDP (http does not) and every public resolver answers on TCP 53.
+        /// These queries are dialed directly rather than routed, so they go through the proxy outbound
+        /// explicitly: out the physical adapter they would be the very leak the guard closes. TCP,
+        /// because not every proxy protocol carries UDP.
         /// </summary>
         private static void ApplyDnsForwarding(JsonObject dnsOut, AppSettings settings)
         {
-            // Explicit, though it restates the core's default for these two types: once any
-            // rule exists, an unlisted A/AAAA query would fall through to the forward below
-            // and skip xray's DNS module (split-horizon servers, FakeDNS pool).
+            // The hijack rule is explicit, although it restates the core's default for these two
+            // types: once any rule exists, an unlisted A/AAAA query would fall through to the
+            // forward and skip xray's DNS module.
             var rules = new JsonArray(
                 new JsonObject { ["action"] = "hijack", ["qType"] = "1,28" },
                 new JsonObject { ["action"] = "direct" });
@@ -431,10 +398,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// The plain-DNS address forwarded queries are rewritten to. The user's proxy resolver
-        /// when it is a bare IP; a DoH/DoT URL or a host name cannot be used here (the dns
-        /// outbound speaks only classic DNS, and resolving a name would need the very resolver
-        /// being configured), so those fall back to the default.
+        /// The user's proxy resolver when it is a bare IP. The dns outbound speaks only classic DNS, and
+        /// resolving a host name would need the very resolver being configured, so a DoH/DoT URL or a
+        /// name gets the default.
         /// </summary>
         private static string ForwardDnsAddress(string? proxyDnsServer) =>
             IPAddress.TryParse(proxyDnsServer?.Trim(), out var ip) ? ip.ToString() : DefaultProxyDns;
@@ -491,11 +457,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Makes <paramref name="outbound"/> dial through the outbound tagged
-        /// <paramref name="tag"/>. This is the only spelling the core still accepts: outbound
-        /// "proxySettings" was removed in Xray 26.9.9 and now fails config parsing outright.
-        /// Unlike the interface pin below, this applies to wireguard too — the core routes that
-        /// outbound's UDP through the same dialer.
+        /// Makes <paramref name="outbound"/> dial through the outbound tagged <paramref name="tag"/>.
+        /// The only spelling the core still accepts: outbound "proxySettings" was removed in Xray 26.9.9
+        /// and fails config parsing. Unlike the interface pin below, this covers wireguard too.
         /// </summary>
         private static void ApplyDialerProxy(JsonObject outbound, string tag)
         {
@@ -504,9 +468,8 @@ namespace XrayUI.Services
 
         private static void ApplyOutboundInterface(JsonObject outbound, string interfaceName)
         {
-            // Wireguard outbounds carry no streamSettings, so a sockopt pin cannot apply there —
-            // the process-routing rule stays their only cover. Centralized here so every caller
-            // gets the exemption without repeating it.
+            // Wireguard outbounds carry no streamSettings to pin; the process-routing rule stays
+            // their only cover.
             var protocol = outbound["protocol"]?.GetValue<string>();
             if (string.Equals(protocol, "wireguard", StringComparison.OrdinalIgnoreCase))
                 return;
@@ -514,8 +477,7 @@ namespace XrayUI.Services
             GetOrAddSockopt(outbound)["interface"] = interfaceName;
         }
 
-        // Both callers above write into the same sockopt object (a chain's exit outbound gets a
-        // dialerProxy and, in TUN mode, an interface pin), so this must merge, never replace.
+        // Merges, never replaces: a chain's exit outbound can carry both a dialerProxy and a pin.
         private static JsonObject GetOrAddSockopt(JsonObject outbound)
         {
             if (outbound["streamSettings"] is not JsonObject streamSettings)
@@ -542,9 +504,8 @@ namespace XrayUI.Services
             };
         }
 
-        // The proxy outbounds below write the core's flat settings: address, port and credentials
-        // side by side. The nested "vnext"/"servers" form was removed in Xray 26.12.22 and fails
-        // config parsing outright there; 26.11.9 still reads both.
+        // The proxy outbounds below write the core's flat settings. The nested "vnext"/"servers" form
+        // was removed in Xray 26.12.22 and fails config parsing there.
         private static JsonObject BuildSsOutbound(ServerEntry server, string tag)
         {
             var stream = new JsonObject { ["network"] = "tcp" };
@@ -609,8 +570,7 @@ namespace XrayUI.Services
         {
             var sni = string.IsNullOrWhiteSpace(server.Sni) ? server.Host : server.Sni;
 
-            // hysteria2 forks the *stream* shape, not the TLS block underneath — no uTLS
-            // fingerprint because it is QUIC, everything else identical to the shared path.
+            // QUIC, so no uTLS fingerprint; the rest of the TLS block is the shared one.
             var tlsSettings = BuildTlsSettings(server, sni);
 
             var streamSettings = new JsonObject
@@ -642,10 +602,9 @@ namespace XrayUI.Services
 
         private static JsonObject BuildPasswordOutbound(ServerEntry server, string tag, string protocol)
         {
-            // anytls only interoperates as TCP under TLS or REALITY. Import and the editor already
-            // store it that way; pinning it here covers a hand-edited servers file too. The core
-            // does not refuse plaintext anytls the way it refuses plaintext VLESS/Trojan, and would
-            // send sha256(password), which is the credential itself, in the clear.
+            // anytls only works as TCP under TLS or REALITY; pinned here to cover a hand-edited
+            // servers file. The core does not refuse plaintext anytls, and would send
+            // sha256(password), which is the credential itself, in the clear.
             var isReality = string.Equals(server.Security, "reality", StringComparison.OrdinalIgnoreCase);
             var stream = protocol == "anytls"
                 ? BuildStreamSettings(server, network: "tcp", security: isReality ? "reality" : "tls")
@@ -715,9 +674,7 @@ namespace XrayUI.Services
                 ["peers"] = new JsonArray(peer)
             };
 
-            // Omit address entirely when no CIDR was configured: an explicit "address": [] reads as
-            // "the user set zero local addresses", whereas omitting it lets xray fall back to its
-            // built-in default. Mirrors the omit-when-empty handling of mtu/reserved/preSharedKey.
+            // Omitted when empty: "address": [] would mean zero local addresses, not xray's default.
             if (address.Count > 0)
             {
                 settings["address"] = address;
@@ -761,7 +718,6 @@ namespace XrayUI.Services
 
             var trimmed = reserved.Trim();
 
-            // Integer form: exactly three comma-separated ints.
             var parts = trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts is [var first, var second, var third]
                 && int.TryParse(first, out var a)
@@ -769,7 +725,6 @@ namespace XrayUI.Services
                 && int.TryParse(third, out var c))
                 return new JsonArray(a, b, c);
 
-            // WARP-style Base64 must also decode to exactly three bytes.
             Span<byte> bytes = stackalloc byte[3];
             return Convert.TryFromBase64String(trimmed, bytes, out var count) && count == bytes.Length
                 ? new JsonArray((int)bytes[0], (int)bytes[1], (int)bytes[2])
@@ -777,11 +732,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// The tlsSettings keys that are the same for every TLS outbound. hysteria2 builds its own
-        /// streamSettings because its stream shape differs, but the TLS block underneath is the
-        /// same contract — routing both through here is what stops each new TLS field from having
-        /// to be written twice and drifting. Transport-specific keys (uTLS fingerprint, ECH) are
-        /// added by the caller.
+        /// The tlsSettings keys every TLS outbound shares, hysteria2 included. Transport-specific ones
+        /// (uTLS fingerprint, ECH) are added by the caller.
         /// </summary>
         private static JsonObject BuildTlsSettings(ServerEntry server, string sni)
         {
@@ -791,17 +743,11 @@ namespace XrayUI.Services
                 ["allowInsecure"] = server.AllowInsecure
             };
 
-            // A node masquerading behind someone else's serverName authenticates by certificate
-            // fingerprint instead of by chain. Protocol-agnostic; REALITY is unaffected because it
-            // authenticates with the x25519 public key and has no tlsSettings at all.
             if (!string.IsNullOrWhiteSpace(server.PinnedPeerCertSha256))
             {
                 tlsSettings["pinnedPeerCertSha256"] = server.PinnedPeerCertSha256;
             }
 
-            // The core verifies against its own bundled CA list by default and no longer
-            // consults the Windows certificate store, so a node signed by a private CA the user
-            // installed there needs this to keep verifying.
             if (server.UseSystemCa)
             {
                 tlsSettings["useSystemCA"] = true;
@@ -838,16 +784,14 @@ namespace XrayUI.Services
                     : !string.IsNullOrWhiteSpace(hostHeader) ? hostHeader
                     : server.Host;
                 var tlsSettings = BuildTlsSettings(server, sni);
-                // uTLS fingerprint applies to the TCP-based transports only, so it stays here
-                // rather than in the shared builder that hysteria2 also goes through.
+                // TCP-based transports only, so it isn't in the shared builder.
                 tlsSettings["fingerprint"] =
                     string.IsNullOrWhiteSpace(server.Fingerprint) ? "chrome" : server.Fingerprint;
 
                 if (string.Equals(server.Protocol, "vless", StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(server.EchConfigList))
                 {
-                    // No echForceQuery beside it: the core dropped that field (ECH is forced
-                    // whenever a config list is set) and silently ignores it now.
+                    // No echForceQuery beside it; see ServerEntry.EchForceQuery.
                     tlsSettings["echConfigList"] = server.EchConfigList;
                 }
 
@@ -896,10 +840,9 @@ namespace XrayUI.Services
                 NormalizeXhttpDownloadSettings(extra);
                 settings["extra"] = extra;
 
-                // xray refuses to load stream-one combined with a download split ("Can not
-                // use "downloadSettings" in "stream-one" mode"). The split server is the
-                // intent-bearing half of that contradiction, so keep it and omit the mode —
-                // auto picks a split-compatible one.
+                // xray refuses stream-one combined with a download split ("Can not use
+                // "downloadSettings" in "stream-one" mode"). Keep the split, which states the
+                // intent, and omit the mode: auto picks a compatible one.
                 if (mode == XhttpSettings.StreamOne && extra["downloadSettings"] is JsonObject)
                 {
                     mode = string.Empty;
@@ -963,22 +906,20 @@ namespace XrayUI.Services
 
         private static JsonObject BuildRouting(AppSettings settings)
         {
-            // Global mode bypasses both AdvancedRouting and the smart-mode default template;
-            // it always force-routes everything to the proxy outbound after the TUN prefix.
+            // Global mode ignores AdvancedRouting and the default template: after the TUN lead rules
+            // everything goes to the proxy.
             if (settings.RoutingMode == "global")
             {
                 return BuildGlobalRouting(settings);
             }
 
-            // Smart mode: AdvancedRouting (if set) replaces the default routing template.
-            // TUN lead rules and CustomRules are merged on top, so the user cannot lock
-            // themselves out of TUN-required system traffic by writing a bad advanced JSON.
+            // AdvancedRouting, if set, replaces the default template. BuildSmartRules puts the TUN
+            // lead rules first, so a bad advanced JSON can't lock the user out of TUN-required
+            // traffic.
             var advanced = settings.AdvancedRouting;
             var baseRouting = advanced?.DeepClone().AsObject()
                 ?? BuildDefaultRoutingTemplate(settings, includeFallback: false);
 
-            // baseRouting is exclusively owned (fresh clone or fresh build). Build a fresh rules
-            // array so the TUN lead rules can be put in front of the user's own.
             var baseRules = baseRouting["rules"] as JsonArray ?? [];
             var rules = BuildSmartRules(settings, baseRules);
             baseRouting["rules"] = rules;
@@ -1015,9 +956,10 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Builds smart-mode rules. In TUN mode, process rules from both the UI and
-        /// AdvancedRouting are promoted before the UDP/443 quench rule so explicit
-        /// per-process bypasses for QUIC-based clients are not shadowed.
+        /// CustomRules go ahead of AdvancedRouting's own rules. In TUN mode the process rules of both
+        /// are promoted in front of the UDP/443 block, so an explicit per-process bypass for a QUIC
+        /// client isn't shadowed by it. An advanced process rule then also precedes custom domain and
+        /// IP rules.
         /// </summary>
         private static JsonArray BuildSmartRules(AppSettings settings, JsonArray baseRules)
         {
@@ -1042,8 +984,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Adds the fixed TUN lead rules that must stay before user/advanced rules:
-        /// FakeDNS DNS capture first, then xray/self direct.
+        /// The rules that must stay ahead of user and advanced ones in TUN mode: DNS capture first,
+        /// when FakeDNS or the leak guard needs it, then xray/self direct.
         /// </summary>
         private static void AppendTunLeadRules(JsonArray rules, AppSettings settings)
         {
@@ -1051,9 +993,8 @@ namespace XrayUI.Services
 
             if (IsTunDnsHijacked(settings))
             {
-                // Must precede the self/xray direct rule so DNS queries from tun-in get
-                // intercepted by xray's internal DNS handler (and the fakedns pool) rather
-                // than being forwarded upstream.
+                // Ahead of the self/xray rule, or DNS from the TUN would be forwarded upstream
+                // instead of answered by xray.
                 AddNode(rules, new JsonObject
                 {
                     ["type"] = "field",
@@ -1122,10 +1063,9 @@ namespace XrayUI.Services
             rule is JsonObject ruleObject && ruleObject["process"] is not null;
 
         /// <summary>
-        /// The default smart-mode routing object — proxy Google, direct domestic geosite/geoip
-        /// (per settings.RoutingRegion), fallback everything else to proxy. Returned as a fresh JsonObject so callers can
-        /// either inject it into the live xray config or persist it as the seed of
-        /// settings.AdvancedRouting (the "advanced editor" template).
+        /// The default smart-mode routing: Google to the proxy, the region's domestic geosite/geoip and
+        /// private addresses direct, everything else to the proxy
+        /// (<paramref name="includeFallback"/>). Also the seed of settings.AdvancedRouting.
         /// </summary>
         public static JsonObject BuildDefaultRoutingTemplate(AppSettings settings, bool includeFallback = true)
         {
@@ -1173,9 +1113,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Maps a routing region code to its domestic geosite/geoip tokens. "cn" (default) uses
-        /// geosite:cn / geoip:cn; "ru"/"ir" use geosite:category-ru|ir + geoip:ru|ir — the shipped
-        /// geosite.dat (Loyalsoldier) has no bare geosite:ru / geosite:ir, only the category-* lists.
+        /// A region's domestic geosite/geoip tokens. The shipped geosite.dat (Loyalsoldier) has no bare
+        /// geosite:ru / geosite:ir, only the category-* lists.
         /// </summary>
         private static (string geosite, string geoip) RegionGeoTokens(string? region) => region switch
         {
@@ -1185,17 +1124,9 @@ namespace XrayUI.Services
         };
 
         /// <summary>
-        /// Default "direct" DNS resolver for the selected region, used only when the user hasn't set
-        /// <see cref="AppSettings.DirectDnsServer"/>. CN uses AliDNS; RU/IR use well-known
-        /// in-country public resolvers (Yandex / Shecan).
-        ///
-        /// Deliberately not split by TUN mode. It used to be (223.5.5.5 under TUN, 114.114.114.114
-        /// otherwise), which was residue from the original two hardcoded server lists rather than a
-        /// decision: DNS here is split-horizon either way — domestic domains to this resolver,
-        /// everything else to the proxy resolver — so leak prevention comes from that structure,
-        /// not from which domestic resolver answers. The RU and IR arms never made the distinction
-        /// either. AliDNS is the better single default: anycast, and it supports EDNS Client Subnet,
-        /// which 114DNS does not, so CDN answers land geographically closer.
+        /// The region's "direct" resolver when the user hasn't set one: AliDNS for CN (over 114DNS
+        /// because it supports EDNS Client Subnet), Yandex and Shecan for RU and IR. The same with and
+        /// without TUN: DNS is split-horizon either way.
         /// </summary>
         private static string DefaultDirectDns(string? region) => region switch
         {
@@ -1232,9 +1163,8 @@ namespace XrayUI.Services
             var servers = new JsonArray(directEntry, proxyEntry);
             if (IsFakeDnsActive(settings))
             {
-                // FakeDNS must be first: it answers initial client lookups with fake IPs. The
-                // real DNS entries below handle outbound-side resolution after sniffing recovers
-                // the original domain.
+                // First, so initial client lookups get fake IPs. The real entries below handle
+                // outbound-side resolution, once sniffing has recovered the domain.
                 servers.Insert(0, XrayConfigConstants.FakeDnsServerTag);
             }
 
@@ -1265,10 +1195,8 @@ namespace XrayUI.Services
         private const string SpeedtestChainEntryTagSuffix = "-entry";
 
         /// <summary>
-        /// Maps an outbound tag of a <see cref="BuildSpeedtestConfig"/> config back to the index
-        /// of the node it was built for, a chain's entry hop included, or -1 when the tag is not
-        /// one of those (null, the freedom fallback). Lets the latency probe find the node the
-        /// core rejected by the tag in the core's own error, without knowing the tag scheme.
+        /// The index of the node an outbound tag of a <see cref="BuildSpeedtestConfig"/> config was
+        /// built for, a chain's entry hop included, or -1 for any other tag.
         /// </summary>
         public static int SpeedtestEntryIndex(string? outboundTag)
         {
@@ -1290,12 +1218,9 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// The nodes that carry <paramref name="server"/>'s traffic, resolved as the live config
-        /// resolves them (<see cref="ResolveChainServers"/>): the node itself, or a chain's exit
-        /// hop dialing through its entry hop, which is then the first connection made. False for
-        /// a chain that cannot run (a hop missing, both hops the same node, or a hop that is
-        /// itself a chain), so a latency probe can fail that node alone; the live path's
-        /// exception would take down every node in a speed-test config.
+        /// The nodes that carry <paramref name="server"/>'s traffic, resolved as the live config does:
+        /// the node itself, or a chain's exit hop dialing through its entry hop. False for a chain that
+        /// can't run, so a latency probe fails that node alone instead of the whole speed-test config.
         /// </summary>
         public static bool TryResolveHops(
             ServerEntry server,
@@ -1320,19 +1245,16 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// True when the core is certain to refuse <paramref name="server"/>'s outbound as a
-        /// plaintext proxy (<see cref="PlaintextProxyRule"/>), judged on the outbound this builder
-        /// emits for it. An outbound that fails to build is not certain either;
+        /// True when the core is certain to refuse <paramref name="server"/>'s outbound as a plaintext
+        /// proxy (<see cref="PlaintextProxyRule"/>). One that fails to build counts as not certain:
         /// <see cref="BuildSpeedtestConfig"/> meets the same error and reports it.
         /// </summary>
         public static bool IsRefusedAsPlaintext(ServerEntry server)
         {
             try
             {
-                // Only VLESS or Trojan with no stream security can be refused, so only those get
-                // an outbound built, read off the same two fields BuildProxyOutbound and
-                // BuildStreamSettings map. A skip that went stale would only cost the probe a
-                // restart; the refusal itself is still judged on the built JSON.
+                // Only VLESS or Trojan without stream security can be refused, so only those get an
+                // outbound built. Should this skip go stale, it costs the probe one core restart.
                 if (server.Protocol.ToLowerInvariant() is not ("vless" or "trojan")
                     || !(string.IsNullOrWhiteSpace(server.Security) || server.Security.ToLowerInvariant() == "none"))
                     return false;
@@ -1346,18 +1268,15 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Builds a dedicated speed-test config for the "real delay" latency test: one socks
-        /// inbound per node, routed 1:1 (in-{i} → out-{i}) to the outbound that carries it. For a
-        /// chain, out-{i} is the exit hop dialing through out-{i}-entry, the live config's shape,
-        /// so the probe crosses both hops. Run in a throwaway core separate from the live
-        /// connection. No TUN/DNS/fakedns — just enough to route an HTTP probe through each node.
+        /// The config for the "real delay" test: one socks inbound per node, routed 1:1 (in-{i} →
+        /// out-{i}) to its outbound. A chain's out-{i} is the exit hop dialing through out-{i}-entry, as
+        /// in the live config. No TUN, DNS or fakedns.
         /// </summary>
         /// <param name="nodes">Each node with its local socks port and resolved hops.</param>
-        /// <param name="outboundInterface">Resolved physical interface name to pin every proxy
-        /// outbound to (see <see cref="TunService.ResolveOutboundInterface"/>), or null for no
-        /// pin. The pin is required when another Xray process owns a full-route TUN, otherwise
-        /// this helper core's node connections can be captured and proxy-looped. Taken verbatim —
-        /// callers resolve the "auto" sentinel first.</param>
+        /// <param name="outboundInterface">Physical interface to pin every proxy outbound to, or null.
+        /// Needed while another xray owns a full-route TUN, which would capture this core's connections
+        /// and loop them. Resolve the "auto" sentinel first, with
+        /// <see cref="TunService.ResolveOutboundInterface"/>.</param>
         public static string BuildSpeedtestConfig(
             IReadOnlyList<SpeedtestNode> nodes,
             string? outboundInterface)
@@ -1392,8 +1311,7 @@ namespace XrayUI.Services
                 }
                 AddNode(outbounds, outbound);
 
-                // A chain: the exit hop above dials through its entry hop, pinned too, as
-                // BuildOutbounds builds and pins a live chain.
+                // The exit hop above dials through the entry hop, which is pinned as well.
                 if (node.ChainEntry is { } entryServer)
                 {
                     var entryTag = outTag + SpeedtestChainEntryTagSuffix;
