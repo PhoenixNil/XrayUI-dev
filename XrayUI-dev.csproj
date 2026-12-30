@@ -94,10 +94,10 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.2.251219" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.3.261208" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.1839" />
     <!-- Build-time only (WUI* diagnostics); nothing ships in the app output. -->
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.8.0">
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.9.0">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.0.1" />
@@ -116,7 +116,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>compile</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="WinUIEx" Version="2.9.3" />
+    <PackageReference Include="WinUIEx" Version="2.10.0" />
     <!-- Clash YAML import: parsed via YamlDotNet's reflection-free RepresentationModel
          (YamlStream) only — never the typed Deserializer — to stay AOT/trim-safe. -->
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
