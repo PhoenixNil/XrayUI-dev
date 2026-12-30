@@ -909,6 +909,37 @@
                                 </StackPanel>
                             </Button>
                         </Grid>
+
+                        <!-- Open / close the tray panel -->
+                        <Grid MinHeight="52" Padding="58,10,16,10" ColumnSpacing="12"
+                              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                              BorderThickness="0,1,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0"
+                                       x:Uid="Personalize_HotkeyTrayPanelTitle"
+                                       Text="打开托盘面板"
+                                       FontSize="14"
+                                       VerticalAlignment="Center" />
+
+                            <Button Grid.Column="1"
+                                    x:Name="TrayPanelHotkeyButton"
+                                    MinWidth="150"
+                                    HorizontalContentAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Click="HotkeyButton_Click">
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="6">
+                                    <FontIcon Glyph="&#xE710;"
+                                              FontSize="12"
+                                              Visibility="{x:Bind ViewModel.HotkeyTrayPanelIsSet, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="{x:Bind ViewModel.HotkeyTrayPanelDisplay, Mode=OneWay}" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
                     </StackPanel>
                 </Expander>
 

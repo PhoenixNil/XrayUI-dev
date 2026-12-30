@@ -100,6 +100,8 @@ namespace XrayUI.Models
         public string? HotkeyRestoreCombo { get; set; }
         /// <summary>"mods:vk" for switching smart/global routing, or null if never set.</summary>
         public string? HotkeyRoutingCombo { get; set; }
+        /// <summary>"mods:vk" for opening and closing the tray panel, or null if never set.</summary>
+        public string? HotkeyTrayPanelCombo { get; set; }
 
         // ── DNS ───────────────────────────────────────────────────────────────
         /// <summary>Resolver for the region's domestic domains. null = that region's default.</summary>

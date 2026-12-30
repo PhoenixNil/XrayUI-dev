@@ -1280,6 +1280,12 @@
   <data name="Personalize_HotkeyRoutingAutomationName" xml:space="preserve">
     <value>Switch routing mode between Smart and Global hotkey</value>
   </data>
+  <data name="Personalize_HotkeyTrayPanelTitle.Text" xml:space="preserve">
+    <value>Open Tray Panel</value>
+  </data>
+  <data name="Personalize_HotkeyTrayPanelAutomationName" xml:space="preserve">
+    <value>Open tray panel hotkey</value>
+  </data>
   <data name="Personalize_HotkeyConflictTitle" xml:space="preserve">
     <value>Failed to Set Hotkey</value>
   </data>

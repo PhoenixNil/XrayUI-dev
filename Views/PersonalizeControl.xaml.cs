@@ -26,9 +26,11 @@ namespace XrayUI.Views
             AutomationProperties.SetName(ToggleHotkeyButton, L.Personalize_HotkeyToggleAutomationName);
             AutomationProperties.SetName(RestoreHotkeyButton, L.Personalize_HotkeyRestoreAutomationName);
             AutomationProperties.SetName(RoutingHotkeyButton, L.Personalize_HotkeyRoutingAutomationName);
+            AutomationProperties.SetName(TrayPanelHotkeyButton, L.Personalize_HotkeyTrayPanelAutomationName);
             ToolTipService.SetToolTip(ToggleHotkeyButton, L.Personalize_HotkeyRecordTooltip);
             ToolTipService.SetToolTip(RestoreHotkeyButton, L.Personalize_HotkeyRecordTooltip);
             ToolTipService.SetToolTip(RoutingHotkeyButton, L.Personalize_HotkeyRecordTooltip);
+            ToolTipService.SetToolTip(TrayPanelHotkeyButton, L.Personalize_HotkeyRecordTooltip);
         }
 
         private async void ExportPresetButton_Click(object sender, RoutedEventArgs e)
@@ -183,7 +185,8 @@ namespace XrayUI.Views
         {
             var id = ReferenceEquals(sender, ToggleHotkeyButton) ? GlobalHotkeyStore.ToggleId
                 : ReferenceEquals(sender, RestoreHotkeyButton) ? GlobalHotkeyStore.RestoreId
-                : GlobalHotkeyStore.RoutingId;
+                : ReferenceEquals(sender, RoutingHotkeyButton) ? GlobalHotkeyStore.RoutingId
+                : GlobalHotkeyStore.TrayPanelId;
             var (mods, vk) = GlobalHotkeyStore.GetCombo(id);
             var result = await ViewModel.Dialogs.ShowHotkeyRecorderDialogAsync(L.Personalize_HotkeysDialogTitle, mods, vk);
             if (result is not { } hotkey) return; // cancelled — nothing touched

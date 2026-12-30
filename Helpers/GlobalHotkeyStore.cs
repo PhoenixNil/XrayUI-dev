@@ -5,9 +5,9 @@ using XrayUI.Models;
 namespace XrayUI.Helpers
 {
     /// <summary>
-    /// Runtime store for the global hotkeys (start/stop, restore, routing mode). Loaded from
-    /// AppSettings at startup and updated live by the Personalize page, so MainWindow can
-    /// re-register them before Done persists the change. There is no enabled flag: a hotkey is
+    /// Runtime store for the global hotkeys (start/stop, restore, routing mode, tray panel).
+    /// Loaded from AppSettings at startup and updated live by the Personalize page, so MainWindow
+    /// can re-register them before Done persists the change. There is no enabled flag: a hotkey is
     /// active whenever its VirtualKey is non-zero, as in PowerToys.
     /// </summary>
     public static class GlobalHotkeyStore
@@ -15,6 +15,7 @@ namespace XrayUI.Helpers
         public const int ToggleId = 1;
         public const int RestoreId = 2;
         public const int RoutingId = 3;
+        public const int TrayPanelId = 4;
 
         public const uint ModAlt = 0x0001;
         public const uint ModControl = 0x0002;
@@ -34,6 +35,9 @@ namespace XrayUI.Helpers
         public static uint RoutingModifiers { get; set; }
         public static uint RoutingVirtualKey { get; set; }
 
+        public static uint TrayPanelModifiers { get; set; }
+        public static uint TrayPanelVirtualKey { get; set; }
+
         public static event EventHandler? HotkeysChanged;
         public static void NotifyHotkeysChanged() => HotkeysChanged?.Invoke(null, EventArgs.Empty);
 
@@ -42,6 +46,7 @@ namespace XrayUI.Helpers
             ToggleId => (ToggleModifiers, ToggleVirtualKey),
             RestoreId => (RestoreModifiers, RestoreVirtualKey),
             RoutingId => (RoutingModifiers, RoutingVirtualKey),
+            TrayPanelId => (TrayPanelModifiers, TrayPanelVirtualKey),
             _ => (0, 0),
         };
 
@@ -50,6 +55,7 @@ namespace XrayUI.Helpers
             if (id == ToggleId) { ToggleModifiers = mods; ToggleVirtualKey = vk; }
             else if (id == RestoreId) { RestoreModifiers = mods; RestoreVirtualKey = vk; }
             else if (id == RoutingId) { RoutingModifiers = mods; RoutingVirtualKey = vk; }
+            else if (id == TrayPanelId) { TrayPanelModifiers = mods; TrayPanelVirtualKey = vk; }
         }
 
         public static void LoadFrom(AppSettings s)
@@ -57,6 +63,7 @@ namespace XrayUI.Helpers
             (ToggleModifiers, ToggleVirtualKey) = ParseCombo(s.HotkeyToggleCombo);
             (RestoreModifiers, RestoreVirtualKey) = ParseCombo(s.HotkeyRestoreCombo);
             (RoutingModifiers, RoutingVirtualKey) = ParseCombo(s.HotkeyRoutingCombo);
+            (TrayPanelModifiers, TrayPanelVirtualKey) = ParseCombo(s.HotkeyTrayPanelCombo);
         }
 
         public static void SaveTo(AppSettings s)
@@ -64,6 +71,7 @@ namespace XrayUI.Helpers
             s.HotkeyToggleCombo = FormatCombo(ToggleModifiers, ToggleVirtualKey);
             s.HotkeyRestoreCombo = FormatCombo(RestoreModifiers, RestoreVirtualKey);
             s.HotkeyRoutingCombo = FormatCombo(RoutingModifiers, RoutingVirtualKey);
+            s.HotkeyTrayPanelCombo = FormatCombo(TrayPanelModifiers, TrayPanelVirtualKey);
         }
 
         private static (uint mods, uint vk) ParseCombo(string? raw)

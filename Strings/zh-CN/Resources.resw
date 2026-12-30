@@ -1283,6 +1283,12 @@
   <data name="Personalize_HotkeyRoutingAutomationName" xml:space="preserve">
     <value>切换智能分流和全局路由快捷键</value>
   </data>
+  <data name="Personalize_HotkeyTrayPanelTitle.Text" xml:space="preserve">
+    <value>打开托盘面板</value>
+  </data>
+  <data name="Personalize_HotkeyTrayPanelAutomationName" xml:space="preserve">
+    <value>打开托盘面板快捷键</value>
+  </data>
   <data name="Personalize_HotkeyConflictTitle" xml:space="preserve">
     <value>快捷键设置失败</value>
   </data>

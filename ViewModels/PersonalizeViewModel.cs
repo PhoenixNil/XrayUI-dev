@@ -308,6 +308,9 @@ namespace XrayUI.ViewModels
         [ObservableProperty]
         public partial string HotkeyRoutingDisplay { get; set; } = "";
 
+        [ObservableProperty]
+        public partial string HotkeyTrayPanelDisplay { get; set; } = "";
+
         /// <summary>True once a combo is recorded; until then the button shows a "+".</summary>
         [ObservableProperty]
         public partial bool HotkeyToggleIsSet { get; set; }
@@ -317,6 +320,9 @@ namespace XrayUI.ViewModels
 
         [ObservableProperty]
         public partial bool HotkeyRoutingIsSet { get; set; }
+
+        [ObservableProperty]
+        public partial bool HotkeyTrayPanelIsSet { get; set; }
 
         /// <summary>Stores the combo and has MainWindow re-register it. The caller has already probed
         /// it with user32.</summary>
@@ -350,6 +356,11 @@ namespace XrayUI.ViewModels
             {
                 HotkeyRoutingIsSet = isSet;
                 HotkeyRoutingDisplay = display;
+            }
+            else if (id == GlobalHotkeyStore.TrayPanelId)
+            {
+                HotkeyTrayPanelIsSet = isSet;
+                HotkeyTrayPanelDisplay = display;
             }
         }
 
@@ -512,6 +523,7 @@ namespace XrayUI.ViewModels
             RefreshDisplay(GlobalHotkeyStore.ToggleId);
             RefreshDisplay(GlobalHotkeyStore.RestoreId);
             RefreshDisplay(GlobalHotkeyStore.RoutingId);
+            RefreshDisplay(GlobalHotkeyStore.TrayPanelId);
         }
 
         public void LoadDisplayOptions(AppSettings settings)

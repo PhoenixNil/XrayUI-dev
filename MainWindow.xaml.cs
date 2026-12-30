@@ -40,7 +40,7 @@ namespace XrayUI
         private bool StartMinimized => _launchKind == LaunchKind.Boot;
         // App parks a --startup-minimized window off-screen, so the first open has to center it.
         private bool _needsCenterOnFirstShow;
-        // Opened by a left click on the tray icon; created on first use and kept.
+        // Opened by a left click on the tray icon or by its hotkey; created on first use and kept.
         private Views.TrayPanelWindow? _trayPanel;
         private int _resourceReleaseVersion;
         private Microsoft.UI.Dispatching.DispatcherQueueTimer? _resourceReleaseTimer;
@@ -268,11 +268,27 @@ namespace XrayUI
             // close the panel.
             if (Environment.TickCount64 - panel.LastHiddenAt < GetDoubleClickTime()) return;
 
-            CancelUiResourceRelease();
             _trayClickAt = Environment.TickCount64;
             _ = GetCursorPos(out _trayClickPoint);
+            ShowTrayPanel(panel, byKeyboard: false);
+        }
+
+        // The hotkey's own path: OnTraySelected would take a quick second press for the second half
+        // of a double-click and open the main window instead of closing the panel.
+        private void ToggleTrayPanelByHotkey()
+        {
+            var panel = _trayPanel ??= CreateTrayPanel();
+            if (panel.IsOpen)
+                panel.HidePanel();
+            else
+                ShowTrayPanel(panel, byKeyboard: true);
+        }
+
+        private void ShowTrayPanel(Views.TrayPanelWindow panel, bool byKeyboard)
+        {
+            CancelUiResourceRelease();
             panel.ShowPanel(new TrayPanelViewModel(
-                ViewModel, openMainWindow: CloseTrayPanelAndRestore, exitApplication: ExitApplication));
+                ViewModel, openMainWindow: CloseTrayPanelAndRestore, exitApplication: ExitApplication), byKeyboard);
         }
 
         private void OnTrayLeftDoubleClick(TrayIcon sender, TrayIconEventArgs args) => CloseTrayPanelAndRestore();
@@ -301,7 +317,7 @@ namespace XrayUI
 
         private Views.TrayPanelWindow CreateTrayPanel()
         {
-            // ConfigureTray resolved both before the tray icon, and with it this panel, existed.
+            // ConfigureTray resolved both before the tray icon existed or any hotkey was registered.
             var panel = new Views.TrayPanelWindow(_idleIconPath!, _runningIconPath!);
             panel.LightDismissed += (_, _) =>
             {
@@ -417,6 +433,10 @@ namespace XrayUI
                 if (panel.IsBuiltInConfigEnabled && cmd.CanExecute(mode))
                     _ = cmd.ExecuteAsync(mode);
             }
+            else if (id == GlobalHotkeyStore.TrayPanelId)
+            {
+                ToggleTrayPanelByHotkey();
+            }
         }
 
         private void OnGlobalHotkeysChanged(object? sender, EventArgs e) => RegisterGlobalHotkeys();
@@ -442,7 +462,7 @@ namespace XrayUI
         {
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
-            foreach (var id in new[] { GlobalHotkeyStore.ToggleId, GlobalHotkeyStore.RestoreId, GlobalHotkeyStore.RoutingId })
+            foreach (var id in new[] { GlobalHotkeyStore.ToggleId, GlobalHotkeyStore.RestoreId, GlobalHotkeyStore.RoutingId, GlobalHotkeyStore.TrayPanelId })
             {
                 HotkeyInterop.UnregisterHotKey(hWnd, id);
 
@@ -634,6 +654,7 @@ namespace XrayUI
             HotkeyInterop.UnregisterHotKey(hWnd, GlobalHotkeyStore.ToggleId);
             HotkeyInterop.UnregisterHotKey(hWnd, GlobalHotkeyStore.RestoreId);
             HotkeyInterop.UnregisterHotKey(hWnd, GlobalHotkeyStore.RoutingId);
+            HotkeyInterop.UnregisterHotKey(hWnd, GlobalHotkeyStore.TrayPanelId);
             AppWindow.IsShownInSwitchers = true;
         }
 

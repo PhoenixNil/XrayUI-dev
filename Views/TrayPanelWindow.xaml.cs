@@ -45,6 +45,8 @@ namespace XrayUI.Views
         // Light dismiss only counts a deactivation that follows an activation of this show: a
         // window that never got the foreground would otherwise close the instant it opened.
         private bool _activatedSinceShow;
+        // Whether this show came from the hotkey, which decides where focus starts.
+        private bool _openedByKeyboard;
         // Just below the display's bottom edge, where the panel waits off-screen.
         private int _parkedY;
         // Measured once per show, then reused when the panel switches view: the window's frame
@@ -99,7 +101,7 @@ namespace XrayUI.Views
 
         /// <summary>Shows a fresh panel bound to <paramref name="viewModel"/>, which this window
         /// then owns and disposes when the panel hides.</summary>
-        public void ShowPanel(TrayPanelViewModel viewModel)
+        public void ShowPanel(TrayPanelViewModel viewModel, bool byKeyboard)
         {
             if (IsOpen)
             {
@@ -119,6 +121,7 @@ namespace XrayUI.Views
 
             IsOpen = true;
             _activatedSinceShow = false;
+            _openedByKeyboard = byKeyboard;
             _backdrop.SyncTheme(WindowRoot.ActualTheme);
 
             // Wait just below the display until the panel has measured itself; the slide starts
@@ -167,7 +170,7 @@ namespace XrayUI.Views
 
             var restingY = work.Y + work.Height - margin - visibleBottom;
             StartSlide(restingY, SlideInMs, decelerates: true, OnShowCompleted);
-            panel.FocusFirstControl();
+            panel.FocusInitialControl(_openedByKeyboard);
         }
 
         // Refit after a view switch or a change in the node count. Grow or shrink at the top

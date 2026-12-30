@@ -400,11 +400,16 @@ namespace XrayUI.Views
         public ImageSource? AppIconFor(bool running) => running ? _runningIcon : _idleIcon;
 
         /// <summary>Moves keyboard focus into the panel, so Esc and Tab work as soon as it opens.
-        /// As pointer focus, because a click opened the panel: no focus rectangle until Tab.</summary>
-        public void FocusFirstControl()
+        /// Opened by a click, it starts at the first control as pointer focus: no focus rectangle
+        /// until Tab. Opened by the hotkey, it starts at the node with the rectangle showing: a stray
+        /// Space or Enter there only opens the node list, where on the first control it would stop
+        /// the proxy.</summary>
+        public void FocusInitialControl(bool byKeyboard)
         {
-            if (!ConnectionButton.Focus(FocusState.Pointer))
-                OpenMainButton.Focus(FocusState.Pointer);
+            var state = byKeyboard ? FocusState.Keyboard : FocusState.Pointer;
+            var start = byKeyboard ? NodeButton : ConnectionButton;
+            if (!start.Focus(state))
+                OpenMainButton.Focus(state);
         }
 
         private static void SetLabel(Button button, string text)
