@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using XrayUI.Services;
 
 namespace XrayUI.Tests
@@ -39,35 +37,19 @@ namespace XrayUI.Tests
         [Fact]
         public async Task Run_TimeoutTerminatesTheCommandAndItsChild()
         {
-            var pidPath = Path.Combine(Path.GetTempPath(), $"XrayUI-TunCommand-{Guid.NewGuid():N}.pid");
-            var script = $"Set-Content -LiteralPath '{pidPath.Replace("'", "''")}' -Value $PID; Start-Sleep -Seconds 30";
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-            var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            // ping holds its redirected output file open while it runs, so the file stays locked
+            // if only the cmd.exe above it is killed. Not PowerShell: on a cold CI runner its
+            // startup alone can outlast the five-second timeout.
+            var outputPath = Path.Combine(Path.GetTempPath(), $"XrayUI-TunCommand-{Guid.NewGuid():N}.txt");
+            var ping = Path.Combine(Environment.SystemDirectory, "ping.exe");
             var run = Task.Run(() => TunCommandRunner.Run(
-                [$"{powershell} -NoProfile -NonInteractive -EncodedCommand {encoded}"], false, _ => { }),
+                [$"{ping} -n 30 127.0.0.1 > \"{outputPath}\""], false, _ => { }),
                 TestContext.Current.CancellationToken);
-            var childId = 0;
-            try
-            {
-                var readyDeadline = DateTime.UtcNow.AddSeconds(4);
-                while ((!File.Exists(pidPath) || new FileInfo(pidPath).Length == 0) && DateTime.UtcNow < readyDeadline)
-                    await Task.Delay(20, TestContext.Current.CancellationToken);
-                childId = int.Parse((await File.ReadAllTextAsync(pidPath, TestContext.Current.CancellationToken)).Trim());
-                Assert.True(IsRunning(childId));
 
-                Assert.False(await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-                Assert.False(IsRunning(childId));
-            }
-            finally
-            {
-                if (childId != 0 && IsRunning(childId))
-                {
-                    using var child = Process.GetProcessById(childId);
-                    child.Kill(entireProcessTree: true);
-                }
-                await run.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
-                File.Delete(pidPath);
-            }
+            Assert.True(await WaitUntilAsync(() => IsLocked(outputPath)), "The child never started.");
+            Assert.False(await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.True(await WaitUntilAsync(() => !IsLocked(outputPath)), "The child outlived the timeout.");
+            File.Delete(outputPath);
         }
 
         [Fact]
@@ -96,16 +78,30 @@ namespace XrayUI.Tests
             public override void Post(SendOrPostCallback callback, object? state) { }
         }
 
-        private static bool IsRunning(int processId)
+        private static async Task<bool> WaitUntilAsync(Func<bool> condition)
         {
+            var deadline = DateTime.UtcNow.AddSeconds(4);
+            while (!condition())
+            {
+                if (DateTime.UtcNow >= deadline)
+                    return false;
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+            return true;
+        }
+
+        private static bool IsLocked(string path)
+        {
+            if (!File.Exists(path))
+                return false;
             try
             {
-                using var process = Process.GetProcessById(processId);
-                return !process.HasExited;
-            }
-            catch (ArgumentException)
-            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
                 return false;
+            }
+            catch (IOException)
+            {
+                return true;
             }
         }
     }
