@@ -1,6 +1,13 @@
 name: build
 
 on:
+  # Commits pushed straight to main never get a pull_request run.
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -75,6 +82,12 @@ jobs:
           }
           if (-not (Test-Path $exe)) {
             Write-Host "::error::Publish did not produce $exe -- AOT/SelfContained did not take effect."
+            exit 1
+          }
+          # A JIT publish has an XrayUI-dev.exe as well (the apphost), so the exe alone
+          # proves nothing. Only a JIT publish ships the managed dll next to it.
+          if (Test-Path "$publishDir/XrayUI-dev.dll") {
+            Write-Host "::error::$publishDir contains XrayUI-dev.dll -- this is a JIT publish, AOT did not take effect."
             exit 1
           }
           $size = (Get-Item $exe).Length

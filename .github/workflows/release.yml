@@ -7,8 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
 
 jobs:
   # Blocks the release before any build work when the website changelog does not
@@ -54,6 +53,26 @@ jobs:
           fi
 
           echo "OK: changelog.json lists $tag with both languages."
+
+  # Same suite as build.yml, so a tag cannot ship commits the tests never saw. Runs
+  # alongside `publish` and only holds back sign-and-release.
+  test:
+    name: unit tests
+    needs: changelog-gate
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Run unit tests
+        run: dotnet test XrayUI.Tests/XrayUI.Tests.csproj -c Release
 
   publish:
     name: publish ${{ matrix.rid }}${{ matrix.wasdk_sc && '-wasdk' || '' }} (AOT)
@@ -127,10 +146,9 @@ jobs:
           -p:Version=${{ steps.ver.outputs.version }}
           -p:BuildingForCI=true
 
-      - name: Install Rust (${{ matrix.rust_target }})
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_target }}
+      # The runner image already has rustup and stable Rust; only the target may be missing.
+      - name: Add Rust target (${{ matrix.rust_target }})
+        run: rustup target add ${{ matrix.rust_target }}
 
       - name: Build Updater (${{ matrix.rust_target }})
         env:
@@ -170,6 +188,11 @@ jobs:
             Write-Host "::error::Publish did not produce $exe"
             exit 1
           }
+          # Managed dll present = JIT publish. See build.yml for details.
+          if (Test-Path "$publishDir/XrayUI-dev.dll") {
+            Write-Host "::error::$publishDir contains XrayUI-dev.dll -- this is a JIT publish, AOT did not take effect."
+            exit 1
+          }
           Write-Host "OK: AOT exe found at $exe ($((Get-Item $exe).Length) bytes)"
 
       - name: Upload publish staging artifact
@@ -184,10 +207,15 @@ jobs:
 
   sign-and-release:
     name: package release bundles
-    needs: publish
+    needs: [test, publish]
     runs-on: windows-latest
     # Release signing waits for a manual approval in SignPath (up to 60 min below).
     timeout-minutes: 75
+    # Only this job can write: `publish` runs third-party build code (NuGet, crates),
+    # and the auto-updater trusts whatever is in the release.
+    permissions:
+      actions: read
+      contents: write
     env:
       # Set the Actions repository variable to true once production signing is approved.
       SIGNING_POLICY: >-
@@ -231,7 +259,9 @@ jobs:
 
       - name: Sign executables via SignPath
         if: env.SIGNING_POLICY != ''
-        uses: signpath/github-action-submit-signing-request@v3
+        # The version a test-signing run has passed with. Do another one
+        # (workflow_dispatch) before bumping it.
+        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: 'dc6155bb-1582-498b-aa2d-f1ffa44f2aa2'
@@ -299,7 +329,7 @@ jobs:
 
       - name: Create GitHub Release
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         env:
           # Direct-download base for this tag's assets; asset names below are the
           # UpdateService.cs contract (XrayUI-{rid}[-wasdk].zip) — do not rename.
