@@ -43,6 +43,17 @@ namespace XrayUI.Tests
         }
 
         [Fact]
+        public void BlockOutbound_BlocksEverythingWithoutHoldingConnections()
+        {
+            var settings = new AppSettings { IsTunMode = true };
+            var config = JsonNode.Parse(XrayConfigBuilder.Build(new ServerEntry { Protocol = "ss" }, settings, 8000).Json)!;
+            var block = config["outbounds"]!.AsArray().Single(o => o!["tag"]!.GetValue<string>() == "block")!;
+
+            Assert.Equal("freedom", block["protocol"]!.GetValue<string>());
+            Assert.Equal("""{"firewall":[{"action":"block","delay":0}]}""", block["settings"]!.ToJsonString());
+        }
+
+        [Fact]
         public void SmartRouting_ClonesAdvancedRulesAndPrependsEnabledCustomRules()
         {
             var settings = new AppSettings

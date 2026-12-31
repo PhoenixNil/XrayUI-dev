@@ -326,11 +326,17 @@ namespace XrayUI.Services
 
             if (profileMode || settings.IsTunMode || customRulesUseBlock)
             {
+                // Not "blackhole", which the core deprecated in 26.12.22. Without delay 0 the core holds
+                // each blocked connection open for 30-90 seconds.
                 AddNode(list, new JsonObject
                 {
                     ["tag"] = BlockOutboundTag,
-                    ["protocol"] = "blackhole",
-                    ["settings"] = new JsonObject()
+                    ["protocol"] = "freedom",
+                    ["settings"] = new JsonObject
+                    {
+                        ["firewall"] = new JsonArray(
+                            new JsonObject { ["action"] = "block", ["delay"] = 0 })
+                    }
                 });
             }
 
