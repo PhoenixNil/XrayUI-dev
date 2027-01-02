@@ -39,6 +39,10 @@ namespace XrayUI.Services
             Directory.CreateDirectory(DataDir);
         }
 
+        /// <summary>False until the app first saves anything. Stays true through a factory reset,
+        /// which rewrites both files instead of deleting them.</summary>
+        public static bool HasSavedData => File.Exists(SettingsFile) || File.Exists(ServersFile);
+
         /// <summary>Throws if the OS has no association for .json.</summary>
         public void OpenInExternalEditor()
         {
@@ -84,7 +88,6 @@ namespace XrayUI.Services
                 var defaultSettings = new AppSettings
                 {
                     RoutingRegion = InferDefaultRoutingRegion(),
-                    SkipInitialImport = true,
                 };
                 _cachedSettings = defaultSettings;
                 var settingsJson = JsonSerializer.Serialize(defaultSettings, AppJsonSerializerContext.Readable<AppSettings>());

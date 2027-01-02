@@ -41,8 +41,7 @@ namespace XrayUI.Services
             return preset.Count;
         }
 
-        // Replace semantics: a missing field in the preset clears the existing value
-        // (in contrast to InitialImportService's merge-if-empty behavior).
+        // Replace semantics: a missing field in the preset clears the existing value.
         private async Task<(int Subscriptions, int CustomRules, bool AdvancedRouting)> TryReplaceSettingsAsync()
         {
             if (!File.Exists(PresetPaths.SettingsFile))

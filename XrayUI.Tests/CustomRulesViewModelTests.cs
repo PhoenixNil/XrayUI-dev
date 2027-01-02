@@ -184,12 +184,10 @@ public class CustomRulesViewModelTests
         Assert.Equal("CustomRules_BuiltInTitle(China)", vm.BaseRulesTitle);
         Assert.Equal(Visibility.Collapsed, vm.RestoreVisibility);
         Assert.NotNull(_settings.Settings.AdvancedRouting);
-        Assert.False(_settings.Settings.SkipInitialImport);
 
         await vm.SaveCommand.ExecuteAsync(null);
 
         Assert.Null(_settings.Settings.AdvancedRouting);
-        Assert.True(_settings.Settings.SkipInitialImport);
     }
 
     [Fact]
@@ -204,7 +202,6 @@ public class CustomRulesViewModelTests
 
         Assert.Equal("Advanced", vm.BaseRulesTitle);
         Assert.NotNull(_settings.Settings.AdvancedRouting);
-        Assert.False(_settings.Settings.SkipInitialImport);
     }
 
     private static async Task<CustomRoutingRule> EditEverythingAsync(CustomRulesViewModel vm)

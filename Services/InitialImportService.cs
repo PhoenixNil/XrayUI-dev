@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using XrayUI.Models;
 
@@ -9,16 +8,17 @@ namespace XrayUI.Services
 {
     public class InitialImportService(SettingsService settings)
     {
+        /// <summary>
+        /// Fills a new install from the Import folder. Only before anything is saved: Export writes to
+        /// the same folder, so a later import would bring back what the user has deleted since.
+        /// </summary>
         public async Task ImportAsync()
         {
-            if (!Directory.Exists(PresetPaths.Dir))
+            if (SettingsService.HasSavedData || !Directory.Exists(PresetPaths.Dir))
                 return;
 
             try
             {
-                if ((await settings.LoadSettingsAsync().ConfigureAwait(false)).SkipInitialImport)
-                    return;
-
                 await TryImportServersAsync().ConfigureAwait(false);
                 await TryImportSettingsAsync().ConfigureAwait(false);
                 await TryImportProfilesAsync().ConfigureAwait(false);
@@ -30,9 +30,8 @@ namespace XrayUI.Services
         }
 
         /// <summary>
-        /// Fills only the slots with no profile yet, matching how servers and settings are
-        /// treated here. The enable switches are not part of the preset, so the files land
-        /// inert and the user turns them on after reading them.
+        /// Fills only the slots with no profile yet. The enable switches are not part of the preset,
+        /// so the files land inert and the user turns them on after reading them.
         /// </summary>
         private static async Task TryImportProfilesAsync()
         {
@@ -47,10 +46,6 @@ namespace XrayUI.Services
         private async Task TryImportServersAsync()
         {
             if (!File.Exists(PresetPaths.ServersFile))
-                return;
-
-            var existing = await settings.LoadServersAsync().ConfigureAwait(false);
-            if (existing.Count > 0)
                 return;
 
             var preset = await PresetReader.ReadJsonAsync(
@@ -82,28 +77,9 @@ namespace XrayUI.Services
                 return;
 
             var target = await settings.LoadSettingsAsync().ConfigureAwait(false);
-            var changed = false;
-
-            if (target.Subscriptions is not { Count: > 0 } && preset.Subscriptions is { Count: > 0 } subscriptions)
-            {
-                target.Subscriptions = subscriptions.ConvertAll(static sub => sub.ToSubscription());
-                changed = true;
-            }
-
-            if (target.CustomRules is not { Count: > 0 } && preset.CustomRules is { Count: > 0 } rules)
-            {
-                target.CustomRules = [.. rules];
-                changed = true;
-            }
-
-            if (target.AdvancedRouting is null && preset.AdvancedRouting is { } routing)
-            {
-                target.AdvancedRouting = routing.DeepClone() as JsonObject;
-                changed = true;
-            }
-
-            if (!changed)
-                return;
+            target.Subscriptions = preset.Subscriptions?.ConvertAll(static sub => sub.ToSubscription());
+            target.CustomRules = preset.CustomRules;
+            target.AdvancedRouting = preset.AdvancedRouting;
 
             await settings.SaveSettingsAsync(target).ConfigureAwait(false);
             Debug.WriteLine("[InitialImport] Imported subscriptions/custom rules/advanced routing.");
