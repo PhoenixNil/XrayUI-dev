@@ -34,6 +34,7 @@
     <Compile Include="..\Services\AppJsonSerializerContext.cs" Link="Prod\Services\AppJsonSerializerContext.cs" />
     <Compile Include="..\Models\AppSettings.cs" Link="Prod\Models\AppSettings.cs" />
     <Compile Include="..\Models\CustomRoutingRule.cs" Link="Prod\Models\CustomRoutingRule.cs" />
+    <Compile Include="..\Models\RoutingRuleRow.cs" Link="Prod\Models\RoutingRuleRow.cs" />
     <Compile Include="..\Models\PresetSettings.cs" Link="Prod\Models\PresetSettings.cs" />
     <Compile Include="..\Models\UpdateInfo.cs" Link="Prod\Models\UpdateInfo.cs" />
     <Compile Include="..\Models\ServerEntry.cs" Link="Prod\Models\ServerEntry.cs" />
@@ -58,8 +59,10 @@
     <Compile Include="..\Services\XrayLogLevel.cs" Link="Prod\Services\XrayLogLevel.cs" />
     <Compile Include="..\Services\XrayInboundSniffing.cs" Link="Prod\Services\XrayInboundSniffing.cs" />
     <Compile Include="..\Services\ConfigProfileJson.cs" Link="Prod\Services\ConfigProfileJson.cs" />
+    <Compile Include="..\Services\RoutingDomainStrategy.cs" Link="Prod\Services\RoutingDomainStrategy.cs" />
     <!-- Exercise editor transitions with test doubles for storage, dialogs and WinUI types. -->
     <Compile Include="..\ViewModels\ConfigProfileViewModel.cs" Link="Prod\ViewModels\ConfigProfileViewModel.cs" />
+    <Compile Include="..\ViewModels\CustomRulesViewModel.cs" Link="Prod\ViewModels\CustomRulesViewModel.cs" />
     <Compile Include="..\ViewModels\ManageSubscriptionsViewModel.cs" Link="Prod\ViewModels\ManageSubscriptionsViewModel.cs" />
     <Compile Include="..\Services\LogLineParser.cs" Link="Prod\Services\LogLineParser.cs" />
     <Compile Include="..\Services\XhttpSettings.cs" Link="Prod\Services\XhttpSettings.cs" />

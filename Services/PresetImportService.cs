@@ -55,12 +55,8 @@ namespace XrayUI.Services
 
             var target = await settings.LoadSettingsAsync().ConfigureAwait(false);
 
-            if (target.IsFailedLoadFallback)
-            {
-                // A restore is how to rescue an unreadable settings.json, so it builds on clean
-                // defaults: SaveSettingsAsync would refuse the instance a failed load hands back.
-                target = new AppSettings();
-            }
+            // A restore is how to rescue an unreadable settings.json, and a marked instance can't be saved.
+            target.IsFailedLoadFallback = false;
 
             target.Subscriptions = preset.Subscriptions is { Count: > 0 } subscriptions
                 ? subscriptions.ConvertAll(static sub => sub.ToSubscription())

@@ -887,6 +887,7 @@ namespace XrayUI.ViewModels
                 _settings,
                 _xray,
                 _dialogs,
+                IsTunMode,
                 ReapplyRoutingAsync);
             ShowCustomRulesRequested?.Invoke(this, vm);
         }

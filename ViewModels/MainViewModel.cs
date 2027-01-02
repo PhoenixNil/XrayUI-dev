@@ -334,7 +334,7 @@ namespace XrayUI.ViewModels
             }
             if (useDefaultMode && (await _settings.LoadSettingsAsync()).IsFailedLoadFallback)
             {
-                await _dialogs.ShowErrorAsync(L.Settings_InvalidTitle, L.Settings_InvalidMsg);
+                await _dialogs.ShowErrorAsync(L.Settings_InvalidTitle, L.JumpList_SettingsInvalid);
                 return;
             }
             await ControlPanel.ConnectFromJumpListAsync(request.ServerId, () =>

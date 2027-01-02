@@ -10,17 +10,18 @@ namespace XrayUI.Models
     public class AppSettings
     {
         /// <summary>
-        /// Marks the defaults <see cref="XrayUI.Services.SettingsService.LoadSettingsAsync"/> hands back
-        /// when settings.json can't be read or parsed. SaveSettingsAsync refuses to write them over the
-        /// file. The mark sits on the instance, not the service: a caller can hold one across seconds
-        /// of awaits, and by then a later load, after the user repaired the file, would have cleared a
-        /// flag there.
+        /// Marks what <see cref="XrayUI.Services.SettingsService.LoadSettingsAsync"/> hands back when
+        /// settings.json can't be read or parsed: a copy of the last settings it could read, or else
+        /// defaults. SaveSettingsAsync refuses to write it over the file. The mark sits on the instance,
+        /// not the service: a caller can hold one across seconds of awaits, and by then a later load,
+        /// after the user repaired the file, would have cleared a flag there.
         /// </summary>
         [JsonIgnore]
-        internal bool IsFailedLoadFallback { get; init; }
+        internal bool IsFailedLoadFallback { get; set; }
 
-        /// <summary>An explicit factory reset must stay empty on subsequent launches,
-        /// even when an exported backup remains in Import. Manual restore is still allowed.</summary>
+        /// <summary>Set by a factory reset and by going back to the built-in routing rules: what was
+        /// cleared on purpose must stay empty on subsequent launches, even when an exported backup
+        /// remains in Import. Manual restore is still allowed.</summary>
         public bool SkipInitialImport { get; set; }
 
         public int LocalMixedPort { get; set; } = 16890;
@@ -29,9 +30,15 @@ namespace XrayUI.Models
         public bool AllowLanConnections { get; set; }
         /// <summary>"smart" | "global"</summary>
         public string RoutingMode { get; set; } = "smart";
+        /// <summary>Any <see cref="RoutingMode"/> but "global" routes as smart.</summary>
+        [JsonIgnore]
+        public bool IsGlobalRouting => RoutingMode == "global";
         /// <summary>Domestic region treated as direct in smart routing: "cn" | "ru" | "ir".
         /// Maps to geosite/geoip tokens in <see cref="XrayUI.Services.XrayConfigBuilder"/>.</summary>
         public string RoutingRegion { get; set; } = "cn";
+        /// <summary>domainStrategy of the built-in smart-mode rules; <see cref="AdvancedRouting"/> has
+        /// its own. Values from <see cref="XrayUI.Services.RoutingDomainStrategy"/>.</summary>
+        public string RoutingDomainStrategy { get; set; } = "AsIs";
         public bool IsTunMode { get; set; }
         public string? LastTunServerHost { get; set; }
         public int TunMtu { get; set; } = XrayConfigConstants.TunMtuDefault;
@@ -44,6 +51,9 @@ namespace XrayUI.Models
         /// TUN (autoSystemWfpBlockLeak "dns" + "misconfigtun"). Opt-in: the filters also cut off
         /// other VPNs' DNS, VM NAT name resolution and captive-portal sign-in while TUN is up.</summary>
         public bool TunLeakGuardEnabled { get; set; }
+        /// <summary>Block UDP 443 in TUN mode, in smart and global routing alike, so that browsers fall
+        /// back from QUIC to TCP: many nodes don't relay UDP. Switched off in the rules window.</summary>
+        public bool TunQuicBlockEnabled { get; set; } = true;
         public bool IsStartupEnabled { get; set; }
         public bool IsAutoConnect    { get; set; }
         /// <summary>Auto-connect when the user opens the app by hand (not boot, jump list or
@@ -121,7 +131,8 @@ namespace XrayUI.Models
         /// <summary>
         /// A complete xray routing object ({ domainStrategy, balancers?, rules }) that replaces the
         /// default template in smart mode. TUN's required rules and <see cref="CustomRules"/> go ahead
-        /// of its own, except that in TUN mode its process rules precede custom domain and IP rules.
+        /// of its own, except that while <see cref="TunQuicBlockEnabled"/> is in effect its process
+        /// rules precede custom domain and IP rules.
         /// </summary>
         public JsonObject? AdvancedRouting { get; set; }
 

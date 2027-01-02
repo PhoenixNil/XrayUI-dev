@@ -379,13 +379,10 @@ namespace XrayUI.ViewModels
         public Task<string> ExportPresetAsync() =>
             new PresetExportService(_settings).ExportAsync();
 
-        /// <summary>
-        /// Returns the settings instance the caller can edit, or reports a failed load.
-        /// Reload on Done to pick up hand-edits made while the panel was open.
-        /// </summary>
-        private async Task<AppSettings?> LoadWritableSettingsAsync(bool reload = false)
+        /// <summary>Returns the settings instance the caller can edit, or reports a failed load.</summary>
+        private async Task<AppSettings?> LoadWritableSettingsAsync()
         {
-            var settings = await (reload ? _settings.ReloadAsync() : _settings.LoadSettingsAsync());
+            var settings = await _settings.LoadSettingsAsync();
             if (!settings.IsFailedLoadFallback) return settings;
 
             await _dialogs.ShowErrorAsync(L.Settings_InvalidTitle, L.Settings_InvalidMsg);
@@ -470,7 +467,7 @@ namespace XrayUI.ViewModels
 
         private async Task SaveAndCloseAsync()
         {
-            var s = await LoadWritableSettingsAsync(reload: true);
+            var s = await LoadWritableSettingsAsync();
             if (s is null) return;
 
             ProtocolColorStore.SaveTo(s);
@@ -482,7 +479,7 @@ namespace XrayUI.ViewModels
                 _                    => "Default"
             };
             s.BackdropSetting = ThemeHelper.CurrentBackdrop;
-            // These UI values win over whatever the reload above returned.
+            // These UI values win over whatever the load above returned.
             s.IsStartupEnabled = IsStartupEnabled;
             s.IsAutoConnect = IsAutoConnect;
             s.IsAutoConnectOnOpen = IsAutoConnectOnOpen;

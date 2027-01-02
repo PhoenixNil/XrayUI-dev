@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.Text;
 using WinUIEx;
 using XrayUI.Helpers;
 using XrayUI.Models;
@@ -20,21 +23,21 @@ namespace XrayUI.Views
             this.InitializeComponent();
             _owner = owner;
 
-            this.SetWindowSize(620, 460);
+            this.SetWindowSize(620, 520);
             AppWindow.Title = L.CustomRules_Title;
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icons", "output.ico"));
             ThemeHelper.FollowAppTheme(this, WindowRoot);
             SystemBackdrop = new MicaBackdrop();
 
             ToolTipService.SetToolTip(OpenAdvancedEditorButton, L.CustomRules_AdvancedEditorTooltip);
+            ToolTipService.SetToolTip(TunQuicRow, L.CustomRules_TunQuicTooltip);
+            AutomationProperties.SetName(TunQuicSwitch, L.CustomRules_TunQuicAutomationName);
 
             this.ShowAsOwnedModal(owner);
 
-            ViewModel.GetXamlRoot = () => Content?.XamlRoot;
-
-            ViewModel.ShowAddOrEditDialogRequested += OnShowAddOrEditDialogRequested;
-            ViewModel.CloseRequested               += OnCloseRequested;
-            ViewModel.AdvancedEditorOpened         += OnAdvancedEditorOpened;
+            ViewModel.GetXamlRoot         = () => Content?.XamlRoot;
+            ViewModel.ShowRuleDialogAsync = ShowRuleDialogAsync;
+            ViewModel.CloseRequested     += OnCloseRequested;
 
             _ = ViewModel.LoadAsync();
 
@@ -44,52 +47,39 @@ namespace XrayUI.Views
 
         private void OnClosed(object sender, WindowEventArgs args)
         {
-            this.Activated                         -= OnWindowActivated;
-            ViewModel.ShowAddOrEditDialogRequested -= OnShowAddOrEditDialogRequested;
-            ViewModel.CloseRequested               -= OnCloseRequested;
-            ViewModel.AdvancedEditorOpened         -= OnAdvancedEditorOpened;
+            this.Activated           -= OnWindowActivated;
+            ViewModel.CloseRequested -= OnCloseRequested;
             _owner.Activate();
         }
 
-        private bool _reloadAfterAdvancedEditor;
-
-        private void OnAdvancedEditorOpened(object? sender, EventArgs e)
-        {
-            _reloadAfterAdvancedEditor = true;
-        }
-
-        /// <summary>
-        /// Re-reads settings.json when the window comes back after the advanced editor was opened.
-        /// Once per editor launch, so ordinary alt-tabbing does nothing.
-        /// </summary>
+        /// <summary>Picks up edits made to settings.json outside the app, such as in the advanced
+        /// editor.</summary>
         private async void OnWindowActivated(object sender, WindowActivatedEventArgs args)
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated) return;
-            if (!_reloadAfterAdvancedEditor) return;
-            _reloadAfterAdvancedEditor = false;
 
             try
             {
-                await ViewModel.ReloadFromDiskAsync();
+                await ViewModel.LoadAsync();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[CustomRulesWindow] ReloadFromDiskAsync failed: {ex.Message}");
+                Debug.WriteLine($"[CustomRulesWindow] Refresh on activation failed: {ex.Message}");
             }
         }
 
         private void OnCloseRequested(object? sender, EventArgs e) => Close();
 
-        private async void OnShowAddOrEditDialogRequested(object? sender, CustomRoutingRule? existing)
+        // A rule that is switched off shows dimmed and struck out.
+        public static double RuleOpacity(bool isOn) => isOn ? 1 : 0.5;
+
+        public static TextDecorations RuleDecorations(bool isOn) =>
+            isOn ? TextDecorations.None : TextDecorations.Strikethrough;
+
+        private async Task<CustomRoutingRule?> ShowRuleDialogAsync(CustomRoutingRule? existing)
         {
             var dialog = new AddRuleDialog(AppWindow.Id, existing) { XamlRoot = Content.XamlRoot };
-            var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary || dialog.Result is null) return;
-
-            if (existing is null)
-                ViewModel.AddNewRule(dialog.Result);
-            else
-                ViewModel.ReplaceRule(existing, dialog.Result);
+            return await dialog.ShowAsync() == ContentDialogResult.Primary ? dialog.Result : null;
         }
 
         private void EditRuleButton_Loaded(object sender, RoutedEventArgs e)

@@ -21,6 +21,12 @@ namespace XrayUI.Services
         public Func<Models.AppSettings, Task<bool>> Save { get; set; } = _ => Task.FromResult(true);
         public Task<Models.AppSettings> LoadSettingsAsync() => Load?.Invoke() ?? Task.FromResult(Settings);
         public Task<bool> SaveSettingsAsync(Models.AppSettings settings) => Save(settings);
+        public void OpenInExternalEditor() { }
+    }
+
+    public sealed class XrayService
+    {
+        public bool IsRunning { get; set; }
     }
 
     public sealed class ConfigProfileStore
@@ -35,15 +41,20 @@ namespace XrayUI.Services
 
     public interface IDialogService
     {
-        Task<bool> ShowConfirmationAsync(string title, string message, bool isDanger = false, XamlRoot? xamlRoot = null);
+        Task<bool> ShowConfirmationAsync(string title, string message, string? confirmText = null, bool isDanger = false, XamlRoot? xamlRoot = null);
         Task ShowErrorAsync(string title, string message, XamlRoot? xamlRoot = null);
     }
 
     public sealed class ProfileTestDialogs : IDialogService
     {
         public Func<Task<bool>> Confirm { get; set; } = () => Task.FromResult(true);
-        public Task<bool> ShowConfirmationAsync(string title, string message, bool isDanger = false, XamlRoot? xamlRoot = null) => Confirm();
-        public Task ShowErrorAsync(string title, string message, XamlRoot? xamlRoot = null) => Task.CompletedTask;
+        public List<string> ErrorTitles { get; } = [];
+        public Task<bool> ShowConfirmationAsync(string title, string message, string? confirmText = null, bool isDanger = false, XamlRoot? xamlRoot = null) => Confirm();
+        public Task ShowErrorAsync(string title, string message, XamlRoot? xamlRoot = null)
+        {
+            ErrorTitles.Add(title);
+            return Task.CompletedTask;
+        }
     }
 }
 

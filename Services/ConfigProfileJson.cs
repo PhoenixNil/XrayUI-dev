@@ -219,7 +219,7 @@ namespace XrayUI.Services
                 .Any(tag => tag is not null && !known.Contains(tag));
         }
 
-        private static string? AsString(JsonNode? node) =>
+        internal static string? AsString(JsonNode? node) =>
             node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
         private static int? AsPort(JsonNode? node) =>

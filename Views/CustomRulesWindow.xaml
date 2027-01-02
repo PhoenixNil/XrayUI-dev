@@ -6,6 +6,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:models="using:XrayUI.Models"
+        xmlns:views="using:XrayUI.Views"
         mc:Ignorable="d"
         Title="自定义路由规则">
 
@@ -13,13 +14,29 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <Grid.Resources>
+            <!-- One width for every type, so the match texts line up. -->
+            <Style x:Key="RuleBadgeStyle"
+                   TargetType="Border">
+                <Setter Property="MinWidth" Value="60" />
+                <Setter Property="Padding" Value="8,2" />
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
+            <Style x:Key="RuleBadgeTextStyle"
+                   TargetType="TextBlock">
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+        </Grid.Resources>
 
         <!-- Header -->
         <Grid Grid.Row="0"
-              Padding="20,20,20,12"
+              Padding="20,12,20,12"
               ColumnDefinitions="*,Auto">
             <TextBlock x:Uid="CustomRules_RuleListText"
                        Grid.Column="0"
@@ -47,8 +64,32 @@
             </StackPanel>
         </Grid>
 
+        <!-- Visibility as well as IsOpen: a closed InfoBar still takes up its margin. -->
+        <StackPanel Grid.Row="1">
+            <InfoBar x:Uid="CustomRules_FileInvalidBar"
+                     Margin="20,0,20,12"
+                     Severity="Error"
+                     Message="settings.json 格式错误，规则未更新。"
+                     IsOpen="{x:Bind ViewModel.IsFileInvalid, Mode=OneWay}"
+                     IsClosable="False"
+                     Visibility="{x:Bind ViewModel.FileInvalidVisibility, Mode=OneWay}" />
+            <InfoBar x:Uid="CustomRules_ExternalChangeBar"
+                     Margin="20,0,20,12"
+                     Severity="Warning"
+                     Message="settings.json 已在外部修改，已保留当前未保存的更改。"
+                     IsOpen="{x:Bind ViewModel.IsExternalChangePending, Mode=OneWay}"
+                     IsClosable="False"
+                     Visibility="{x:Bind ViewModel.ExternalChangeVisibility, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="CustomRules_ReloadBtn"
+                            Content="重新加载"
+                            Command="{x:Bind ViewModel.ReloadFromDiskCommand}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </StackPanel>
+
         <!-- Mode hint banner (visible only when RoutingMode != smart) -->
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 Margin="20,0,20,12"
                 Padding="12,8"
                 CornerRadius="4"
@@ -69,19 +110,21 @@
             </StackPanel>
         </Border>
 
-        <!-- Rules list -->
-        <ListView Grid.Row="2"
-                  Margin="20,0,20,0"
+        <!-- Rules list. The card is a Border of its own because a ListView that fills its space
+             pushes the footer to the bottom, away from a short list. -->
+        <Border Grid.Row="3"
+                Margin="20,0,20,0"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+        <ListView VerticalAlignment="Top"
                   ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}"
                   SelectionMode="Single"
                   CanReorderItems="True"
                   CanDragItems="True"
                   AllowDrop="True"
-                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  BorderThickness="1"
-                  CornerRadius="6">
+                  ScrollViewer.VerticalScrollBarVisibility="Auto">
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -94,31 +137,25 @@
                           Padding="4,2">
                         <!-- Type badge (Domain = accent, IP = success, Process = caution) -->
                         <Grid Grid.Column="0" VerticalAlignment="Center">
-                            <Border CornerRadius="4"
+                            <Border Style="{StaticResource RuleBadgeStyle}"
                                     Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
-                                    Padding="8,2"
                                     Visibility="{x:Bind DomainVisibility, Mode=OneTime}">
                                 <TextBlock Text="Domain"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
+                                           Style="{StaticResource RuleBadgeTextStyle}"
                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                             </Border>
-                            <Border CornerRadius="4"
+                            <Border Style="{StaticResource RuleBadgeStyle}"
                                     Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
-                                    Padding="8,2"
                                     Visibility="{x:Bind IpVisibility, Mode=OneTime}">
                                 <TextBlock Text="IP"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
+                                           Style="{StaticResource RuleBadgeTextStyle}"
                                            Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
                             </Border>
-                            <Border CornerRadius="4"
+                            <Border Style="{StaticResource RuleBadgeStyle}"
                                     Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
-                                    Padding="8,2"
                                     Visibility="{x:Bind ProcessVisibility, Mode=OneTime}">
                                 <TextBlock Text="Process"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
+                                           Style="{StaticResource RuleBadgeTextStyle}"
                                            Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                             </Border>
                         </Grid>
@@ -159,16 +196,167 @@
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
+
+            <!-- What applies after the custom rules. Read-only, and it scrolls with them. -->
+            <ListView.Footer>
+                <StackPanel Padding="0,0,0,8">
+                    <Grid Padding="16,12,16,4"
+                          ColumnDefinitions="Auto,*,Auto"
+                          ColumnSpacing="6">
+                        <FontIcon Glyph="&#xE72E;"
+                                  FontSize="12"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{x:Bind ViewModel.BaseRulesTitle, Mode=OneWay}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <HyperlinkButton x:Uid="CustomRules_RestoreBtn"
+                                         Grid.Column="2"
+                                         Content="恢复内置规则"
+                                         FontSize="12"
+                                         Padding="8,3"
+                                         Margin="0,-4,-8,-4"
+                                         Command="{x:Bind ViewModel.RestoreBuiltInRulesCommand}"
+                                         Visibility="{x:Bind ViewModel.RestoreVisibility, Mode=OneWay}" />
+                    </Grid>
+
+                    <!-- TUN mode's UDP 443 block. Not one of BaseRules because it can be switched off.
+                         The switch takes the place of a custom rule's buttons: 64 + 12 + 16 is the
+                         right inset of the rows below. Its margins cancel the template's 12px
+                         trailing spacer, for the focus ring too, and keep the row at their height. -->
+                    <Grid x:Name="TunQuicRow"
+                          ColumnDefinitions="*,64"
+                          ColumnSpacing="12"
+                          MinHeight="36"
+                          Padding="16,2"
+                          Background="Transparent"
+                          Visibility="{x:Bind ViewModel.TunQuicVisibility, Mode=OneTime}">
+                        <Grid ColumnDefinitions="Auto,*,Auto"
+                              ColumnSpacing="12"
+                              Opacity="{x:Bind views:CustomRulesWindow.RuleOpacity(ViewModel.IsTunQuicBlocked), Mode=OneWay}">
+                            <Border Style="{StaticResource RuleBadgeStyle}"
+                                    Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="TUN"
+                                           Style="{StaticResource RuleBadgeTextStyle}"
+                                           Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                            </Border>
+                            <TextBlock Grid.Column="1"
+                                       Text="UDP 443 (QUIC)"
+                                       TextDecorations="{x:Bind views:CustomRulesWindow.RuleDecorations(ViewModel.IsTunQuicBlocked), Mode=OneWay}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2"
+                                       Text="block"
+                                       TextDecorations="{x:Bind views:CustomRulesWindow.RuleDecorations(ViewModel.IsTunQuicBlocked), Mode=OneWay}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <ToggleSwitch x:Name="TunQuicSwitch"
+                                      Grid.Column="1"
+                                      IsOn="{x:Bind ViewModel.IsTunQuicBlocked, Mode=TwoWay}"
+                                      OnContent=""
+                                      OffContent=""
+                                      MinWidth="0"
+                                      Margin="0,-6,-12,-6"
+                                      FocusVisualMargin="-7,-3,5,-3"
+                                      HorizontalAlignment="Right"
+                                      VerticalAlignment="Center" />
+                    </Grid>
+
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.BaseRules, Mode=OneWay}"
+                                  IsTabStop="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:RoutingRuleRow">
+                                <!-- The insets repeat those of a custom rule's row, edit and delete
+                                     buttons included, so both kinds share their columns. -->
+                                <Grid ColumnDefinitions="Auto,*,Auto"
+                                      ColumnSpacing="12"
+                                      MinHeight="36"
+                                      Padding="16,2,92,2">
+                                    <Grid VerticalAlignment="Center">
+                                        <Border Style="{StaticResource RuleBadgeStyle}"
+                                                Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
+                                                Visibility="{x:Bind DomainVisibility, Mode=OneTime}">
+                                            <TextBlock Text="Domain"
+                                                       Style="{StaticResource RuleBadgeTextStyle}"
+                                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        </Border>
+                                        <Border Style="{StaticResource RuleBadgeStyle}"
+                                                Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
+                                                Visibility="{x:Bind IpVisibility, Mode=OneTime}">
+                                            <TextBlock Text="IP"
+                                                       Style="{StaticResource RuleBadgeTextStyle}"
+                                                       Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                                        </Border>
+                                        <Border Style="{StaticResource RuleBadgeStyle}"
+                                                Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                                Visibility="{x:Bind ProcessVisibility, Mode=OneTime}">
+                                            <TextBlock Text="Process"
+                                                       Style="{StaticResource RuleBadgeTextStyle}"
+                                                       Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                        </Border>
+                                        <Border Style="{StaticResource RuleBadgeStyle}"
+                                                Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}"
+                                                Visibility="{x:Bind OtherVisibility, Mode=OneTime}">
+                                            <TextBlock x:Uid="CustomRules_OtherBadge"
+                                                       Text="其他"
+                                                       Style="{StaticResource RuleBadgeTextStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <TextBlock Grid.Column="1"
+                                               Text="{x:Bind Summary, Mode=OneTime}"
+                                               ToolTipService.ToolTip="{x:Bind Details, Mode=OneTime}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+
+                                    <TextBlock Grid.Column="2"
+                                               Text="{x:Bind Target, Mode=OneTime}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock x:Uid="CustomRules_TunNote"
+                               Margin="16,4,16,4"
+                               Text="TUN 模式下先匹配进程规则，再阻断 UDP 443，最后匹配其余规则。"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="{x:Bind ViewModel.TunNoteVisibility, Mode=OneWay}" />
+                </StackPanel>
+            </ListView.Footer>
         </ListView>
+        </Border>
 
         <!-- Footer -->
-        <Border Grid.Row="3"
-                BorderThickness="0,1,0,0"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                Padding="20,16">
-            <StackPanel Orientation="Horizontal"
-                        Spacing="8"
-                        HorizontalAlignment="Right">
+        <Grid Grid.Row="4"
+              Padding="20,12,20,16"
+              ColumnDefinitions="Auto,*,Auto"
+              ColumnSpacing="8">
+            <TextBlock Text="domainStrategy"
+                       VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1"
+                      Width="150"
+                      HorizontalAlignment="Left"
+                      AutomationProperties.Name="domainStrategy"
+                      IsEnabled="{x:Bind ViewModel.IsDomainStrategyEnabled, Mode=OneWay}"
+                      SelectedItem="{x:Bind ViewModel.DomainStrategy, Mode=TwoWay}">
+                <x:String>AsIs</x:String>
+                <x:String>IPIfNonMatch</x:String>
+                <x:String>IPOnDemand</x:String>
+            </ComboBox>
+            <StackPanel Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="8">
                 <Button x:Uid="CustomRules_SaveBtn"
                         Style="{ThemeResource AccentButtonStyle}"
                         MinWidth="80"
@@ -179,6 +367,6 @@
                         Content="取消"
                         Command="{x:Bind ViewModel.CancelCommand}" />
             </StackPanel>
-        </Border>
+        </Grid>
     </Grid>
 </Window>

@@ -350,7 +350,7 @@
     <value>Could not save the profile</value>
   </data>
   <data name="ConfigProfile_SettingsUnwritable" xml:space="preserve">
-    <value>settings.json could not be parsed, so saving is paused to avoid overwriting it. Fix the file and try again.</value>
+    <value>settings.json is invalid. Fix the file and try again.</value>
   </data>
   <data name="ConfigProfile_SavedInactive" xml:space="preserve">
     <value>Saved.</value>
@@ -422,10 +422,10 @@
     <value>routing references an outbound tag that is neither injected ({0}) nor declared as a balancer.</value>
   </data>
   <data name="Settings_InvalidTitle" xml:space="preserve">
-    <value>settings.json could not be parsed</value>
+    <value>settings.json is invalid</value>
   </data>
   <data name="Settings_InvalidMsg" xml:space="preserve">
-    <value>Changes did not take effect. Saving is paused until the file parses again, so nothing will be overwritten. Fix the JSON, then reopen this panel.</value>
+    <value>Changes were not saved. Fix the file and try again.</value>
   </data>
   <data name="ControlPanel_ConfigProfilesItem.Text" xml:space="preserve">
     <value>Config Profiles...</value>
@@ -1112,6 +1112,9 @@
   <data name="CustomRules_DeleteRowTooltip" xml:space="preserve">
     <value>Delete</value>
   </data>
+  <data name="CustomRules_SaveFailedTitle" xml:space="preserve">
+    <value>Could not save the rules</value>
+  </data>
   <data name="CustomRules_PrepFailedTitle" xml:space="preserve">
     <value>Could not prepare settings.json</value>
   </data>
@@ -1120,6 +1123,54 @@
   </data>
   <data name="CustomRules_OpenEditorFailedMsg" xml:space="preserve">
     <value>No .json file association or launch failed: {0}</value>
+  </data>
+  <data name="CustomRules_BuiltInTitle" xml:space="preserve">
+    <value>Built-in rules · {0}</value>
+  </data>
+  <data name="CustomRules_AdvancedTitle" xml:space="preserve">
+    <value>Advanced routing · settings.json</value>
+  </data>
+  <data name="CustomRules_GlobalTitle" xml:space="preserve">
+    <value>Global routing</value>
+  </data>
+  <data name="CustomRules_OtherBadge.Text" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="CustomRules_AllTraffic" xml:space="preserve">
+    <value>All traffic</value>
+  </data>
+  <data name="CustomRules_RemainingTraffic" xml:space="preserve">
+    <value>All other traffic</value>
+  </data>
+  <data name="CustomRules_TunNote.Text" xml:space="preserve">
+    <value>In TUN mode, process rules match first, then UDP 443 is blocked, then the other rules apply.</value>
+  </data>
+  <data name="CustomRules_TunQuicTooltip" xml:space="preserve">
+    <value>Blocks QUIC so that browsers fall back to TCP. Turn it off if your node supports UDP.</value>
+  </data>
+  <data name="CustomRules_TunQuicAutomationName" xml:space="preserve">
+    <value>Block UDP 443 (QUIC)</value>
+  </data>
+  <data name="CustomRules_FileInvalidBar.Message" xml:space="preserve">
+    <value>settings.json is invalid. Rules not updated.</value>
+  </data>
+  <data name="CustomRules_ExternalChangeBar.Message" xml:space="preserve">
+    <value>settings.json changed outside the app. Kept your unsaved edits.</value>
+  </data>
+  <data name="CustomRules_ReloadBtn.Content" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="CustomRules_RestoreBtn.Content" xml:space="preserve">
+    <value>Restore built-in rules</value>
+  </data>
+  <data name="CustomRules_RestoreTitle" xml:space="preserve">
+    <value>Restore the built-in rules?</value>
+  </data>
+  <data name="CustomRules_RestoreMsg" xml:space="preserve">
+    <value>Removes the advanced routing from settings.json and restores the built-in rules for your region. Takes effect when you save.</value>
+  </data>
+  <data name="CustomRules_RestoreConfirmBtn" xml:space="preserve">
+    <value>Restore</value>
   </data>
   <data name="AddRule_TypeLabelText.Text" xml:space="preserve">
     <value>Type</value>
@@ -1622,6 +1673,9 @@ Path: {0}</value>
   </data>
   <data name="JumpList_Unavailable" xml:space="preserve">
     <value>This node was removed or is unavailable. Please choose another node.</value>
+  </data>
+  <data name="JumpList_SettingsInvalid" xml:space="preserve">
+    <value>Not connected. Fix the file and try again.</value>
   </data>
   <data name="Personalize_AutoConnectAtBoot.Content" xml:space="preserve">
     <value>At startup</value>
