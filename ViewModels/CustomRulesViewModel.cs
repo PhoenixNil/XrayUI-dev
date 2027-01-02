@@ -363,11 +363,7 @@ namespace XrayUI.ViewModels
             }
 
             if (_restoreBuiltInRules)
-            {
                 s.AdvancedRouting = null;
-                // Or the next launch would refill it from a backup in the Import folder.
-                s.SkipInitialImport = true;
-            }
 
             // Only if changed here: hand-written JSON may leave the key out or spell it differently.
             if (IsDomainStrategyEdited
@@ -404,7 +400,6 @@ namespace XrayUI.ViewModels
                 // Every field this window edits.
                 s.CustomRules = before.CustomRules;
                 s.AdvancedRouting = before.AdvancedRouting;
-                s.SkipInitialImport = before.SkipInitialImport;
                 s.RoutingDomainStrategy = before.RoutingDomainStrategy;
                 s.TunQuicBlockEnabled = before.TunQuicBlockEnabled;
                 throw;
