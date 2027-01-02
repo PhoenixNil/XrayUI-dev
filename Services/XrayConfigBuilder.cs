@@ -318,7 +318,7 @@ namespace XrayUI.Services
             // block is needed by TUN's UDP/443 rule and by enabled custom rules that target it
             // (smart mode only). A profile always gets it, see profileMode.
             bool customRulesUseBlock =
-                settings.RoutingMode == "smart"
+                !settings.IsGlobalRouting
                 && settings.CustomRules is { } rules
                 && rules.Any(r => r.IsEnabled
                                   && r.MatchValues.Count > 0
@@ -914,7 +914,7 @@ namespace XrayUI.Services
         {
             // Global mode ignores AdvancedRouting and the default template: after the TUN lead rules
             // everything goes to the proxy.
-            if (settings.RoutingMode == "global")
+            if (settings.IsGlobalRouting)
             {
                 return BuildGlobalRouting(settings);
             }
@@ -922,23 +922,60 @@ namespace XrayUI.Services
             // AdvancedRouting, if set, replaces the default template. BuildSmartRules puts the TUN
             // lead rules first, so a bad advanced JSON can't lock the user out of TUN-required
             // traffic.
-            var advanced = settings.AdvancedRouting;
-            var baseRouting = advanced?.DeepClone().AsObject()
-                ?? BuildDefaultRoutingTemplate(settings, includeFallback: false);
+            var baseRouting = settings.AdvancedRouting?.DeepClone().AsObject()
+                ?? BuildDefaultRoutingTemplate(settings);
 
             var baseRules = baseRouting["rules"] as JsonArray ?? [];
             var rules = BuildSmartRules(settings, baseRules);
             baseRouting["rules"] = rules;
+            baseRouting["domainStrategy"] ??= RoutingDomainStrategy.AsIs;
 
-            if (advanced is null)
+            // IPIfNonMatch resolves a domain only once no rule has matched it, which a closing
+            // catch-all never lets happen. One to the proxy can go: unmatched traffic takes the first
+            // outbound, which is the proxy too.
+            if (IsString(baseRouting["domainStrategy"], RoutingDomainStrategy.IPIfNonMatch)
+                && rules is [.., JsonObject last]
+                && IsCatchAllRule(last)
+                && ConfigProfileJson.AsString(last["outboundTag"]) == ProxyOutboundTag)
             {
-                AddDefaultProxyFallbackRule(rules);
+                rules.RemoveAt(rules.Count - 1);
             }
-
-            baseRouting["domainStrategy"] ??= "AsIs";
 
             return baseRouting;
         }
+
+        /// <summary>
+        /// A rule's conditions with their values, without the keys that only name the rule or its target.
+        /// The core takes an array or one comma-separated string; any other value is kept whole.
+        /// </summary>
+        internal static IEnumerable<(string Key, List<string> Values)> RuleConditions(JsonObject rule)
+        {
+            foreach (var (key, value) in rule)
+            {
+                if (value is null || key is "type" or "ruleTag" or "outboundTag" or "balancerTag")
+                    continue;
+
+                List<string> values = value switch
+                {
+                    JsonArray array =>
+                        [.. array.Select(item => AsText(item).Trim()).Where(item => item.Length > 0)],
+                    _ when ConfigProfileJson.AsString(value) is { } text =>
+                        [.. text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)],
+                    _ => [value.ToJsonString()],
+                };
+
+                if (values.Count > 0)
+                    yield return (key, values);
+            }
+        }
+
+        internal static string AsText(JsonNode? node) =>
+            ConfigProfileJson.AsString(node) ?? node?.ToJsonString() ?? string.Empty;
+
+        /// <summary>Whether a rule matches all traffic: both networks, and no other condition.</summary>
+        public static bool IsCatchAllRule(JsonObject rule) =>
+            RuleConditions(rule).ToList() is [("network", var networks)]
+            && networks.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals((string[])["tcp", "udp"]);
 
         private static JsonObject BuildGlobalRouting(AppSettings settings)
         {
@@ -946,34 +983,28 @@ namespace XrayUI.Services
             AppendTunLeadRules(rules, settings);
 
             AppendTunUdp443BlockRule(rules, settings);
-
-            AddNode(rules, new JsonObject
-            {
-                ["type"] = "field",
-                ["outboundTag"] = ProxyOutboundTag,
-                ["network"] = "tcp,udp"
-            });
+            AddDefaultProxyFallbackRule(rules);
 
             return new JsonObject
             {
-                ["domainStrategy"] = "AsIs",
+                ["domainStrategy"] = RoutingDomainStrategy.AsIs,
                 ["rules"] = rules
             };
         }
 
         /// <summary>
-        /// CustomRules go ahead of AdvancedRouting's own rules. In TUN mode the process rules of both
-        /// are promoted in front of the UDP/443 block, so an explicit per-process bypass for a QUIC
-        /// client isn't shadowed by it. An advanced process rule then also precedes custom domain and
-        /// IP rules.
+        /// CustomRules go ahead of AdvancedRouting's own rules. While TUN mode blocks UDP/443, the
+        /// process rules of both are promoted in front of that block, so an explicit per-process bypass
+        /// for a QUIC client isn't shadowed by it. An advanced process rule then also precedes custom
+        /// domain and IP rules.
         /// </summary>
         private static JsonArray BuildSmartRules(AppSettings settings, JsonArray baseRules)
         {
             var rules = new JsonArray();
+            AppendTunLeadRules(rules, settings);
 
-            if (settings.IsTunMode)
+            if (IsTunQuicBlocked(settings))
             {
-                AppendTunLeadRules(rules, settings);
                 AddCustomRules(rules, settings.CustomRules, IsProcessCustomRule);
                 AddClonedRules(rules, baseRules, IsProcessRoutingRule);
                 AppendTunUdp443BlockRule(rules, settings);
@@ -1020,9 +1051,12 @@ namespace XrayUI.Services
             });
         }
 
+        private static bool IsTunQuicBlocked(AppSettings settings) =>
+            settings is { IsTunMode: true, TunQuicBlockEnabled: true };
+
         private static void AppendTunUdp443BlockRule(JsonArray rules, AppSettings settings)
         {
-            if (!settings.IsTunMode) return;
+            if (!IsTunQuicBlocked(settings)) return;
 
             AddNode(rules, new JsonObject
             {
@@ -1070,10 +1104,10 @@ namespace XrayUI.Services
 
         /// <summary>
         /// The default smart-mode routing: Google to the proxy, the region's domestic geosite/geoip and
-        /// private addresses direct, everything else to the proxy
-        /// (<paramref name="includeFallback"/>). Also the seed of settings.AdvancedRouting.
+        /// private addresses direct, everything else to the proxy. Also the seed of
+        /// settings.AdvancedRouting.
         /// </summary>
-        public static JsonObject BuildDefaultRoutingTemplate(AppSettings settings, bool includeFallback = true)
+        public static JsonObject BuildDefaultRoutingTemplate(AppSettings settings)
         {
             var rules = new JsonArray();
 
@@ -1096,14 +1130,11 @@ namespace XrayUI.Services
                 ["outboundTag"] = DirectOutboundTag,
                 ["ip"] = new JsonArray(geoipDomestic, "geoip:private")
             });
-            if (includeFallback)
-            {
-                AddDefaultProxyFallbackRule(rules);
-            }
+            AddDefaultProxyFallbackRule(rules);
 
             return new JsonObject
             {
-                ["domainStrategy"] = "AsIs",
+                ["domainStrategy"] = RoutingDomainStrategy.Normalize(settings.RoutingDomainStrategy),
                 ["rules"] = rules
             };
         }

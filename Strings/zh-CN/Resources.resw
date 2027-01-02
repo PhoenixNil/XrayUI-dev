@@ -350,7 +350,7 @@
     <value>配置文件保存失败</value>
   </data>
   <data name="ConfigProfile_SettingsUnwritable" xml:space="preserve">
-    <value>settings.json 无法解析，已暂停保存以免覆盖它。请先修好该文件再试。</value>
+    <value>settings.json 格式错误，请修正文件后重试。</value>
   </data>
   <data name="ConfigProfile_SavedInactive" xml:space="preserve">
     <value>已保存。</value>
@@ -422,10 +422,10 @@
     <value>routing 引用了既不是注入 tag（{0}）也不是 balancer 的出站标签。</value>
   </data>
   <data name="Settings_InvalidTitle" xml:space="preserve">
-    <value>settings.json 无法解析</value>
+    <value>settings.json 格式错误</value>
   </data>
   <data name="Settings_InvalidMsg" xml:space="preserve">
-    <value>改动没有生效。在该文件恢复可解析之前保存已暂停，不会覆盖任何内容。请修好 JSON 后重新打开此面板。</value>
+    <value>更改未保存，请修正文件后重试。</value>
   </data>
   <data name="ControlPanel_ConfigProfilesItem.Text" xml:space="preserve">
     <value>配置文件...</value>
@@ -1112,6 +1112,9 @@
   <data name="CustomRules_DeleteRowTooltip" xml:space="preserve">
     <value>删除</value>
   </data>
+  <data name="CustomRules_SaveFailedTitle" xml:space="preserve">
+    <value>规则保存失败</value>
+  </data>
   <data name="CustomRules_PrepFailedTitle" xml:space="preserve">
     <value>无法准备 settings.json</value>
   </data>
@@ -1120,6 +1123,54 @@
   </data>
   <data name="CustomRules_OpenEditorFailedMsg" xml:space="preserve">
     <value>未找到 .json 关联程序或启动失败：{0}</value>
+  </data>
+  <data name="CustomRules_BuiltInTitle" xml:space="preserve">
+    <value>内置规则 · {0}</value>
+  </data>
+  <data name="CustomRules_AdvancedTitle" xml:space="preserve">
+    <value>高级路由 · settings.json</value>
+  </data>
+  <data name="CustomRules_GlobalTitle" xml:space="preserve">
+    <value>全局路由</value>
+  </data>
+  <data name="CustomRules_OtherBadge.Text" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="CustomRules_AllTraffic" xml:space="preserve">
+    <value>所有流量</value>
+  </data>
+  <data name="CustomRules_RemainingTraffic" xml:space="preserve">
+    <value>其余所有流量</value>
+  </data>
+  <data name="CustomRules_TunNote.Text" xml:space="preserve">
+    <value>TUN 模式下先匹配进程规则，再阻断 UDP 443，最后匹配其余规则。</value>
+  </data>
+  <data name="CustomRules_TunQuicTooltip" xml:space="preserve">
+    <value>阻断 QUIC，使浏览器回退到 TCP。节点支持 UDP 时可关闭。</value>
+  </data>
+  <data name="CustomRules_TunQuicAutomationName" xml:space="preserve">
+    <value>阻断 UDP 443 (QUIC)</value>
+  </data>
+  <data name="CustomRules_FileInvalidBar.Message" xml:space="preserve">
+    <value>settings.json 格式错误，规则未更新。</value>
+  </data>
+  <data name="CustomRules_ExternalChangeBar.Message" xml:space="preserve">
+    <value>settings.json 已在外部修改，已保留当前未保存的更改。</value>
+  </data>
+  <data name="CustomRules_ReloadBtn.Content" xml:space="preserve">
+    <value>重新加载</value>
+  </data>
+  <data name="CustomRules_RestoreBtn.Content" xml:space="preserve">
+    <value>恢复内置规则</value>
+  </data>
+  <data name="CustomRules_RestoreTitle" xml:space="preserve">
+    <value>恢复内置规则？</value>
+  </data>
+  <data name="CustomRules_RestoreMsg" xml:space="preserve">
+    <value>将删除 settings.json 中的高级路由，并恢复当前区域的内置规则。保存后生效。</value>
+  </data>
+  <data name="CustomRules_RestoreConfirmBtn" xml:space="preserve">
+    <value>恢复</value>
   </data>
   <data name="AddRule_TypeLabelText.Text" xml:space="preserve">
     <value>类型</value>
@@ -1625,6 +1676,9 @@
   </data>
   <data name="JumpList_Unavailable" xml:space="preserve">
     <value>此节点已删除或当前不可用。请选择其他节点。</value>
+  </data>
+  <data name="JumpList_SettingsInvalid" xml:space="preserve">
+    <value>未连接，请修正文件后重试。</value>
   </data>
   <data name="Personalize_AutoConnectAtBoot.Content" xml:space="preserve">
     <value>开机启动时</value>

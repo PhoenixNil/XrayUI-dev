@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using XrayUI.Models;
 using XrayUI.Services;
@@ -76,6 +77,157 @@ namespace XrayUI.Tests
             Assert.Equal("direct", rules[2]!["outboundTag"]!.GetValue<string>());
             Assert.Single(settings.AdvancedRouting["rules"]!.AsArray());
             Assert.False(settings.AdvancedRouting.ContainsKey("domainStrategy"));
+        }
+
+        private static JsonNode Routing(AppSettings settings)
+        {
+            var built = XrayConfigBuilder.Build(new ServerEntry { Protocol = "ss" }, settings, 8000);
+            return JsonNode.Parse(built.Json)!["routing"]!;
+        }
+
+        /// <summary>Every generated rule as "first condition's first value > outbound".</summary>
+        private static string[] Rules(AppSettings settings) =>
+            Routing(settings)["rules"]!.AsArray().Select(rule =>
+            {
+                var condition = rule!["domain"] ?? rule["ip"] ?? rule["process"] ?? rule["port"] ?? rule["network"];
+                var value = condition is JsonArray values ? values[0] : condition;
+                return $"{value} > {rule["outboundTag"]}";
+            }).ToArray();
+
+        private static string[] TunRules(AppSettings settings)
+        {
+            settings.IsTunMode = true;
+            return Rules(settings);
+        }
+
+        private static AppSettings MixedRules(bool blockQuic) => new()
+        {
+            TunQuicBlockEnabled = blockQuic,
+            CustomRules =
+            [
+                new() { Type = "domain", Match = "custom.example", OutboundTag = "proxy" },
+                new() { Type = "process", Match = "custom.exe", OutboundTag = "direct" },
+            ],
+            AdvancedRouting = JsonNode.Parse("""
+                {"rules":[
+                    {"domain":["advanced.example"],"outboundTag":"proxy"},
+                    {"process":["advanced.exe"],"outboundTag":"direct"}
+                ]}
+                """)!.AsObject()
+        };
+
+        [Fact]
+        public void TunQuicBlock_LetsOnlyProcessRulesPrecedeIt()
+        {
+            Assert.Equal(
+            [
+                "self/ > direct",
+                "custom.exe > direct",
+                "advanced.exe > direct",
+                "443 > block",
+                "custom.example > proxy",
+                "advanced.example > proxy",
+            ], TunRules(MixedRules(blockQuic: true)));
+        }
+
+        [Fact]
+        public void TunQuicBlock_SwitchedOffKeepsTheListedOrder()
+        {
+            Assert.Equal(
+            [
+                "self/ > direct",
+                "custom.example > proxy",
+                "custom.exe > direct",
+                "advanced.example > proxy",
+                "advanced.exe > direct",
+            ], TunRules(MixedRules(blockQuic: false)));
+        }
+
+        [Fact]
+        public void TunQuicBlock_AppliesToGlobalRoutingToo()
+        {
+            var settings = new AppSettings { RoutingMode = "global" };
+            Assert.Equal(["self/ > direct", "443 > block", "tcp,udp > proxy"], TunRules(settings));
+
+            settings.TunQuicBlockEnabled = false;
+            Assert.Equal(["self/ > direct", "tcp,udp > proxy"], TunRules(settings));
+        }
+
+        [Fact]
+        public void TunQuicBlock_StaysOnForSettingsSavedBeforeItHadASwitch()
+        {
+            var settings = JsonSerializer.Deserialize(
+                """{"IsTunMode":true}""", AppJsonSerializerContext.Default.AppSettings)!;
+
+            Assert.Contains("443 > block", TunRules(settings));
+        }
+
+        [Theory]
+        [InlineData("AsIs", true)]
+        [InlineData("IPOnDemand", true)]
+        [InlineData("IPIfNonMatch", false)]
+        public void DomainStrategy_OnlyIPIfNonMatchGoesWithoutTheBuiltInCatchAll(string strategy, bool hasCatchAll)
+        {
+            var settings = new AppSettings { RoutingDomainStrategy = strategy };
+            string[] catchAll = hasCatchAll ? ["tcp,udp > proxy"] : [];
+            string[] builtIn = ["geosite:google > proxy", "geosite:cn > direct", "geoip:cn > direct", .. catchAll];
+
+            Assert.Equal(strategy, Routing(settings)["domainStrategy"]!.GetValue<string>());
+            Assert.Equal(builtIn, Rules(settings));
+            Assert.Equal(["self/ > direct", "443 > block", .. builtIn], TunRules(settings));
+        }
+
+        [Theory]
+        [InlineData("""{"type":"field","outboundTag":"proxy","network":"tcp,udp"}""", false)]
+        [InlineData("""{"type":"field","outboundTag":"proxy","network":"tcp, udp"}""", false)]
+        [InlineData("""{"type":"field","outboundTag":"proxy","network":"TCP,UDP"}""", false)]
+        [InlineData("""{"ruleTag":"rest","network":["udp","tcp"],"outboundTag":"proxy"}""", false)]
+        [InlineData("""{"network":[" TCP "," UDP "],"outboundTag":"proxy"}""", false)]
+        [InlineData("""{"network":"tcp,udp","domain":[],"outboundTag":"proxy"}""", false)]
+        [InlineData("""{"network":"tcp,udp,icmp","outboundTag":"proxy"}""", true)]
+        [InlineData("""{"network":"tcp,udp","outboundTag":"direct"}""", true)]
+        [InlineData("""{"network":"tcp,udp","balancerTag":"proxy"}""", true)]
+        [InlineData("""{"network":"tcp,udp","port":"443","outboundTag":"proxy"}""", true)]
+        [InlineData("""{"network":"udp","outboundTag":"proxy"}""", true)]
+        public void DomainStrategy_IPIfNonMatchDropsAnAdvancedCatchAllOnlyIfItTargetsTheProxy(string closing, bool kept)
+        {
+            var advanced = JsonNode.Parse(
+                $$"""{"domainStrategy":"ipifnonmatch","rules":[{"ip":["1.1.1.1"],"outboundTag":"direct"},{{closing}}]}""")!;
+            var settings = new AppSettings { AdvancedRouting = advanced.DeepClone().AsObject() };
+
+            Assert.Equal(kept ? 2 : 1, Rules(settings).Length);
+            Assert.True(JsonNode.DeepEquals(advanced, settings.AdvancedRouting));
+        }
+
+        [Theory]
+        [InlineData("ipifnonmatch", "IPIfNonMatch")]
+        [InlineData("IPONDEMAND", "IPOnDemand")]
+        [InlineData("bogus", "AsIs")]
+        [InlineData("", "AsIs")]
+        public void BuildDefaultRoutingTemplate_NormalizesDomainStrategy(string raw, string expected)
+        {
+            var settings = new AppSettings { RoutingDomainStrategy = raw };
+
+            var template = XrayConfigBuilder.BuildDefaultRoutingTemplate(settings);
+
+            Assert.Equal(expected, template["domainStrategy"]!.GetValue<string>());
+            Assert.Equal(expected, Routing(settings)["domainStrategy"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public void DomainStrategy_OfTheBuiltInRulesReachesNeitherAdvancedNorGlobalRouting()
+        {
+            var settings = new AppSettings
+            {
+                RoutingDomainStrategy = "IPIfNonMatch",
+                AdvancedRouting = JsonNode.Parse("""{"rules":[{"network":"tcp,udp","outboundTag":"proxy"}]}""")!.AsObject()
+            };
+            Assert.Equal("AsIs", Routing(settings)["domainStrategy"]!.GetValue<string>());
+            Assert.Equal(["tcp,udp > proxy"], Rules(settings));
+
+            settings.RoutingMode = "global";
+            Assert.Equal("AsIs", Routing(settings)["domainStrategy"]!.GetValue<string>());
+            Assert.Equal(["tcp,udp > proxy"], Rules(settings));
         }
     }
 }

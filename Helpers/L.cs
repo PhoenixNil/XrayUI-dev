@@ -207,6 +207,10 @@ public static class L
     public static string Personalize_ClearDataBlockedTitle      => Loc.GetString("Personalize_ClearDataBlockedTitle");
     public static string Personalize_ClearDataBlockedMsg        => Loc.GetString("Personalize_ClearDataBlockedMsg");
     public static string Personalize_ClearDataTooltip           => Loc.GetString("Personalize_ClearDataTooltip");
+    // The region ComboBox items' own strings: a dot in the .resw name is a slash here.
+    public static string Personalize_Region_CN                  => Loc.GetString("Personalize_Region_CN/Content");
+    public static string Personalize_Region_RU                  => Loc.GetString("Personalize_Region_RU/Content");
+    public static string Personalize_Region_IR                  => Loc.GetString("Personalize_Region_IR/Content");
     public static string Error_ExportFailed                => Loc.GetString("Error_ExportFailed");
 
     // ── CustomRules / AddRule ──────────────────────────────────────────────
@@ -214,8 +218,18 @@ public static class L
     public static string CustomRules_AdvancedEditorTooltip  => Loc.GetString("CustomRules_AdvancedEditorTooltip");
     public static string CustomRules_EditRowTooltip         => Loc.GetString("CustomRules_EditRowTooltip");
     public static string CustomRules_DeleteRowTooltip       => Loc.GetString("CustomRules_DeleteRowTooltip");
+    public static string CustomRules_SaveFailedTitle        => Loc.GetString("CustomRules_SaveFailedTitle");
     public static string CustomRules_PrepFailedTitle        => Loc.GetString("CustomRules_PrepFailedTitle");
     public static string CustomRules_OpenEditorFailedTitle  => Loc.GetString("CustomRules_OpenEditorFailedTitle");
+    public static string CustomRules_AdvancedTitle          => Loc.GetString("CustomRules_AdvancedTitle");
+    public static string CustomRules_GlobalTitle            => Loc.GetString("CustomRules_GlobalTitle");
+    public static string CustomRules_AllTraffic             => Loc.GetString("CustomRules_AllTraffic");
+    public static string CustomRules_RemainingTraffic       => Loc.GetString("CustomRules_RemainingTraffic");
+    public static string CustomRules_TunQuicTooltip         => Loc.GetString("CustomRules_TunQuicTooltip");
+    public static string CustomRules_TunQuicAutomationName  => Loc.GetString("CustomRules_TunQuicAutomationName");
+    public static string CustomRules_RestoreTitle           => Loc.GetString("CustomRules_RestoreTitle");
+    public static string CustomRules_RestoreMsg             => Loc.GetString("CustomRules_RestoreMsg");
+    public static string CustomRules_RestoreConfirmBtn      => Loc.GetString("CustomRules_RestoreConfirmBtn");
 
     public static string AddRule_Title       => Loc.GetString("AddRule_Title");
     public static string AddRule_EditTitle   => Loc.GetString("AddRule_EditTitle");
@@ -276,6 +290,7 @@ public static class L
     public static string JumpList_Title            => Loc.GetString("JumpList_Title");
     public static string JumpList_ActivationFailed => Loc.GetString("JumpList_ActivationFailed");
     public static string JumpList_Unavailable      => Loc.GetString("JumpList_Unavailable");
+    public static string JumpList_SettingsInvalid  => Loc.GetString("JumpList_SettingsInvalid");
 
     // ── ServerList ─────────────────────────────────────────────────────────
     public static string ServerList_AllServers       => Loc.GetString("ServerList_AllServers");

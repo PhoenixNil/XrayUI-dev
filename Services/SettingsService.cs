@@ -20,8 +20,12 @@ namespace XrayUI.Services
 
         private AppSettings? _cachedSettings;
 
+        // settings.json's write time as of the read or save behind _cachedSettings.
+        private DateTime _cachedWriteTime;
+
         // Every write to settings.json / servers.json passes this gate, so a factory reset can
-        // wait out a write already in flight before it seals the files.
+        // wait out a write already in flight before it seals the files. Reads of settings.json pass
+        // it too, see LoadSettingsAsync.
         private readonly SemaphoreSlim _writeGate = new(1, 1);
 
         // Set by ResetToDefaultsAsync and left set when it succeeds, because the caller restarts
@@ -35,20 +39,9 @@ namespace XrayUI.Services
             Directory.CreateDirectory(DataDir);
         }
 
-        /// <summary>Makes the next load re-read the file, which may have been edited outside the
-        /// app.</summary>
-        public void InvalidateCache() => _cachedSettings = null;
-
-        public async Task<AppSettings> ReloadAsync()
-        {
-            InvalidateCache();
-            return await LoadSettingsAsync().ConfigureAwait(false);
-        }
-
         /// <summary>Throws if the OS has no association for .json.</summary>
         public void OpenInExternalEditor()
         {
-            InvalidateCache();
             Process.Start(new ProcessStartInfo
             {
                 FileName = SettingsFile,
@@ -97,6 +90,7 @@ namespace XrayUI.Services
                 var settingsJson = JsonSerializer.Serialize(defaultSettings, AppJsonSerializerContext.Readable<AppSettings>());
                 var serversJson = JsonSerializer.Serialize([], AppJsonSerializerContext.Readable<List<ServerEntry>>());
                 await AtomicFile.WriteAllTextAsync(SettingsFile, settingsJson).ConfigureAwait(false);
+                _cachedWriteTime = File.GetLastWriteTimeUtc(SettingsFile);
                 await AtomicFile.WriteAllTextAsync(ServersFile, serversJson).ConfigureAwait(false);
             }
             catch
@@ -113,39 +107,62 @@ namespace XrayUI.Services
 
         // ── AppSettings ───────────────────────────────────────────────────────
 
+        /// <summary>
+        /// Callers share one cached instance, so edits from parallel flows add up. Once something else
+        /// writes the file, the next call reads it again and returns a new instance: a hand-edit takes
+        /// effect without a restart, and the next save keeps it. Only one made between a caller's load
+        /// and its save is still overwritten.
+        /// </summary>
         public async Task<AppSettings> LoadSettingsAsync()
         {
-            if (_cachedSettings is not null)
-                return _cachedSettings;
+            if (_cachedSettings is { } cached && !IsChangedOutside())
+                return cached;
 
+            // Behind the gate, where a save of our own in flight can't pass for an outside change.
+            await _writeGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (!File.Exists(SettingsFile))
-                {
-                    _cachedSettings = new AppSettings { RoutingRegion = InferDefaultRoutingRegion() };
-                    return _cachedSettings;
-                }
+                if (_cachedSettings is { } current && !IsChangedOutside())
+                    return current;
 
+                if (!File.Exists(SettingsFile))
+                    return _cachedSettings ??= new AppSettings { RoutingRegion = InferDefaultRoutingRegion() };
+
+                // Taken first, so that a change during the read is caught by the next call.
+                var writeTime = File.GetLastWriteTimeUtc(SettingsFile);
                 var json = await File.ReadAllTextAsync(SettingsFile).ConfigureAwait(false);
                 // A literal "null" body deserializes to null without throwing. Treat it as a
                 // failed load rather than an empty one, or the next save writes defaults over it.
                 var loaded = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings)
                              ?? throw new JsonException("settings.json deserialized to null.");
 
-                _cachedSettings = loaded;
-
                 // Files from before XrayLogLevel existed only have the legacy VerboseXrayLog bool.
-                _cachedSettings.XrayLogLevel ??= _cachedSettings.VerboseXrayLog ? XrayLogLevel.Info : XrayLogLevel.Warning;
+                loaded.XrayLogLevel ??= loaded.VerboseXrayLog ? XrayLogLevel.Info : XrayLogLevel.Warning;
 
-                return _cachedSettings;
+                _cachedSettings = loaded;
+                _cachedWriteTime = writeTime;
+                return loaded;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[SettingsService] Failed to load settings: {ex.Message}");
-                // Not cached, so a repaired file takes effect without a restart. The stamp makes
+                // Not cached, so a repaired file takes effect without a restart. The mark makes
                 // SaveSettingsAsync refuse this instance however late it is saved.
-                return new AppSettings { IsFailedLoadFallback = true };
+                var fallback = _cachedSettings?.Clone() ?? new AppSettings();
+                fallback.IsFailedLoadFallback = true;
+                return fallback;
             }
+            finally
+            {
+                _writeGate.Release();
+            }
+        }
+
+        // A missing file doesn't count: an editor may be replacing it right now.
+        private bool IsChangedOutside()
+        {
+            var file = new FileInfo(SettingsFile);
+            return file.Exists && file.LastWriteTimeUtc != _cachedWriteTime;
         }
 
         /// <summary>
@@ -196,6 +213,7 @@ namespace XrayUI.Services
 
                 _cachedSettings = settings;
                 await AtomicFile.WriteAllTextAsync(SettingsFile, json).ConfigureAwait(false);
+                _cachedWriteTime = File.GetLastWriteTimeUtc(SettingsFile);
                 return true;
             }
             finally

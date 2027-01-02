@@ -16,6 +16,21 @@ namespace XrayUI.Helpers
         public static string Subscription_UpdateAll => "Refresh all";
         public static string Subscription_NeverUpdated => "Never updated";
         public static string Subscription_JustNow => "Just now";
+        public static string Settings_InvalidTitle => "Invalid settings";
+        public static string Settings_InvalidMsg => "Repair settings.json";
+        public static string Personalize_Region_CN => "China";
+        public static string Personalize_Region_RU => "Russia";
+        public static string Personalize_Region_IR => "Iran";
+        public static string CustomRules_SaveFailedTitle => "Save failed";
+        public static string CustomRules_PrepFailedTitle => "Prepare failed";
+        public static string CustomRules_OpenEditorFailedTitle => "Open failed";
+        public static string CustomRules_AdvancedTitle => "Advanced";
+        public static string CustomRules_GlobalTitle => "Global";
+        public static string CustomRules_AllTraffic => "All traffic";
+        public static string CustomRules_RemainingTraffic => "All other traffic";
+        public static string CustomRules_RestoreTitle => "Restore?";
+        public static string CustomRules_RestoreMsg => "Removes advanced routing";
+        public static string CustomRules_RestoreConfirmBtn => "Restore";
     }
 
     public static class Loc
